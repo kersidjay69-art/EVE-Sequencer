@@ -1,0 +1,635 @@
+"""Application wiring: discovery, sequencer, wall, hooks, tray and settings."""
+
+from __future__ import annotations
+
+import logging
+import queue
+import random
+import threading
+import time
+from collections import deque
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtGui import QAction, QIcon
+from PySide6.QtWidgets import QApplication, QMenu, QStyle, QSystemTrayIcon
+
+from . import win32
+from . import i18n
+from .config import Config, KeyBinding
+from .discovery import Client, Discovery
+from .hotkeys import HotkeyBinding, HotkeyThread
+from .sequencer import Sequencer, SequencerEvent, SequencerStatus
+from .wall import WallClient, WallState, WallThread
+
+log = logging.getLogger(__name__)
+
+WALL_HOTKEY_ID = 1000
+MANUAL_NEXT_ID = 1001
+MANUAL_PREV_ID = 1002
+
+
+class AppSignals(QObject):
+    clients_changed = Signal()
+    status_changed = Signal(object)
+    log_message = Signal(str)
+
+
+class EveSequencerApp(QObject):
+    def __init__(self, qapp: QApplication, config_path: Path, no_wall: bool = False):
+        super().__init__()
+        self.qapp = qapp
+        self.config = Config.load(config_path)
+        self.discovery = Discovery(self.config)
+        self.signals = AppSignals()
+        self.clients: dict[str, Client] = {}
+        self.on_screen: str | None = None
+        self._events: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self._log: deque[str] = deque(maxlen=500)
+        self._hotkey_cycles: dict[int, str] = {}
+        self._last_status: SequencerStatus | None = None
+        self._shutting_down = False
+        self._client_signature: tuple | None = None
+        self._discovery_running = False
+        self._wall_visible = bool(self.config.wall.enabled) and not no_wall
+        self._no_wall = no_wall
+
+        self.sequencer = Sequencer(self.config, self.focus_profile, self._on_sequencer_event)
+        self.wall: WallThread | None = None
+        if not no_wall:
+            self.wall = WallThread(
+                monitor=self.config.wall.monitor,
+                gap=self.config.wall.gap,
+                labels=self.config.wall.labels,
+                badge=self.config.wall.on_screen_badge,
+                on_click=lambda profile: self._events.put(("wall_click", profile)),
+            )
+            self.wall.set_visible(self._wall_visible)
+            if not self.wall.start():
+                self.log(self._tr("Wall failed to start; check the log."))
+                self.wall = None
+
+        self.keyboard = win32.KeyboardHook(self._on_key_event)
+        if not self.keyboard.start():
+            self.log(self._tr("Keyboard hook failed to start; sequencer triggers will not work."))
+        self.mouse = win32.MouseHook(self._on_mouse_event)
+        if not self.mouse.start():
+            self.log(self._tr("Mouse hook failed to start; mouse triggers will not work."))
+
+        self.hotkeys: HotkeyThread | None = None
+        self._rebuild_hotkeys()
+
+        self.refresh_clients()
+
+        self.event_timer = QTimer(self)
+        self.event_timer.setInterval(10)
+        self.event_timer.timeout.connect(self._process_events)
+        self.event_timer.start()
+
+        self.discovery_timer = QTimer(self)
+        self.discovery_timer.setInterval(2000)
+        self.discovery_timer.timeout.connect(self.refresh_clients)
+        self.discovery_timer.start()
+
+        self.sequencer_timer = QTimer(self)
+        self.sequencer_timer.setInterval(20)
+        self.sequencer_timer.timeout.connect(self._tick)
+        self.sequencer_timer.start()
+
+        self.ui = None  # created by the entry point to keep imports testable
+        self.tray = self._create_tray()
+        self._update_wall()
+
+    # ------------------------------------------------------------------ UI/log
+
+    def _tr(self, text: str) -> str:
+        return i18n.translate(self.config.language, text)
+
+    def _trf(self, text: str, **kwargs) -> str:
+        return i18n.translate_format(self.config.language, text, **kwargs)
+
+    def attach_ui(self, ui):
+        self.ui = ui
+        self.signals.clients_changed.connect(ui.refresh_clients)
+        self.signals.status_changed.connect(ui.update_status)
+        self.signals.log_message.connect(ui.append_log)
+        self.signals.clients_changed.emit()
+        self.update_status(self.sequencer.status())
+
+    def set_language(self, code: str):
+        code = "ru" if str(code).lower() == "ru" else "en"
+        if code == self.config.language:
+            return
+        self.config.language = code
+        self.config.save()
+        if not self.ui:
+            return
+        geometry = self.ui.geometry()
+        old = self.ui
+        old.hide()
+        try:
+            self.signals.clients_changed.disconnect()
+            self.signals.status_changed.disconnect()
+            self.signals.log_message.disconnect()
+        except (RuntimeError, TypeError):
+            pass
+        old.deleteLater()
+        self.ui = None
+        from .ui import MainWindow
+        window = MainWindow(self)
+        self.attach_ui(window)
+        window.setGeometry(geometry)
+        window.show()
+        self._update_wall()
+
+    def log(self, message: str):
+        self._log.append(message)
+        logging.getLogger("eve_sequencer").info("%s", message)
+        self.signals.log_message.emit(message)
+
+    def log_history(self) -> list[str]:
+        return list(self._log)
+
+    # ------------------------------------------------------------ discovery
+
+    def refresh_clients(self):
+        """Kick off discovery off the UI thread.
+
+        psutil + EnumWindows can take hundreds of milliseconds with several EVE
+        clients.  Running that on the Qt thread made window dragging stutter.
+        """
+        if self._shutting_down or self._discovery_running:
+            return
+        self._discovery_running = True
+        threading.Thread(
+            target=self._discover_worker,
+            name="EVE-Sequencer-Discovery",
+            daemon=True,
+        ).start()
+
+    def _discover_worker(self):
+        try:
+            clients = self.discovery.snapshot()
+        except Exception:
+            log.exception("Discovery failed")
+            clients = {}
+        self._events.put(("clients", clients))
+
+    def _apply_clients(self, clients: dict[str, Client]):
+        if self.discovery.sync_config(clients):
+            try:
+                self.config.save()
+            except OSError:
+                log.exception("Could not save auto-discovered profiles")
+        signature = tuple(sorted(
+            (profile, client.pid, client.hwnd, client.title, client.role,
+             client.label, client.monitor, client.iconic)
+            for profile, client in clients.items()
+        ))
+        if signature == self._client_signature:
+            return
+        self._client_signature = signature
+        changed = set(clients) != set(self.clients)
+        self.clients = clients
+        self.sequencer.set_clients(clients)
+        self._migrate_window_refs()
+        if self.on_screen not in clients:
+            self.on_screen = None
+        if changed:
+            self.log(self._trf("Discovered {count} EVE client(s)", count=len(clients)))
+        self.signals.clients_changed.emit()
+        self._update_wall()
+        self.update_status(self.sequencer.status())
+
+    def alts(self) -> list[Client]:
+        return [client for client in self.clients.values() if client.role != "main"]
+
+    def set_client_role(self, profile: str, role: str):
+        if profile not in self.config.clients:
+            return
+        if role == "main":
+            for other in self.config.clients.values():
+                other.role = "alt"
+            self.config.clients[profile].role = "main"
+        else:
+            self.config.clients[profile].role = "alt"
+        self.config.save()
+        self.refresh_clients()
+        self._update_wall()
+
+    def set_client_label(self, profile: str, label: str):
+        if profile in self.config.clients:
+            self.config.clients[profile].label = label.strip()
+            self.config.save()
+            self.refresh_clients()
+            self._update_wall()
+
+    def _apply_config_roles(self):
+        for profile, client in self.clients.items():
+            item = self.config.clients.get(profile)
+            if item:
+                client.role = item.role  # type: ignore[misc]
+                client.label = item.label or client.label  # type: ignore[misc]
+
+    # ------------------------------------------------------------ sequencing
+
+    def start_cycle(self, cycle_id: str):
+        cycle = self.config.cycle_by_id(cycle_id)
+        if cycle is None:
+            self.log(self._trf("Unknown cycle: {cycle_id}", cycle_id=cycle_id))
+            return
+        if self.sequencer.running:
+            self.log(self._tr("A cycle is already running."))
+            return
+        resolved = self._resolve_window_refs(cycle.windows)
+        if resolved:
+            cycle.windows = resolved
+            self.config.save()
+        self.sequencer.set_clients(self.clients)
+        if self.sequencer.start(cycle):
+            self._update_wall()
+            self.update_status(self.sequencer.status())
+
+    def stop_cycle(self):
+        if self.sequencer.running:
+            self.sequencer.abort("User stop")
+            self._update_wall()
+
+    def focus_profile(self, profile: str) -> bool:
+        client = self.clients.get(profile)
+        if client is None:
+            return False
+        ok = win32.focus_window(client.hwnd)
+        if ok:
+            # SwitchToThisWindow is asynchronous.  Do not let the next trigger
+            # arrive while the old window is still foreground.
+            deadline = time.monotonic() + 0.15
+            while time.monotonic() < deadline:
+                if win32.get_foreground_window() == client.hwnd:
+                    break
+                time.sleep(0.004)
+            ok = win32.get_foreground_window() == client.hwnd
+        if ok:
+            if client.role != "main":
+                self.on_screen = profile
+            self._update_wall()
+            self.update_status(self.sequencer.status())
+        return ok
+
+    def _on_sequencer_event(self, event: SequencerEvent):
+        self._events.put(("seq", event))
+
+    def _tick(self):
+        before = self.sequencer.state
+        self.sequencer.tick()
+        if self.sequencer.state != before:
+            self._update_wall()
+            self.update_status(self.sequencer.status())
+
+    def _on_key_event(self, event: win32.KeyEvent) -> bool:
+        foreground = event.foreground or win32.get_foreground_window()
+        profile = next((p for p, c in self.clients.items() if c.hwnd == foreground), None)
+        if self.sequencer.should_suppress(event, profile):
+            return True
+        self._events.put(("key", event))
+        return False
+
+    def _on_mouse_event(self, event: win32.MouseEvent) -> bool:
+        if not event.injected and not self.sequencer.running:
+            direction = 0
+            if self.config.next_hotkey.mouse and self.config.next_hotkey.matches_mouse(event.button):
+                direction = 1
+            elif self.config.prev_hotkey.mouse and self.config.prev_hotkey.matches_mouse(event.button):
+                direction = -1
+            if direction:
+                if event.is_up:
+                    self._events.put(("manual_switch", direction))
+                return True
+        foreground = event.foreground or win32.get_foreground_window()
+        profile = next((p for p, c in self.clients.items() if c.hwnd == foreground), None)
+        if self.sequencer.should_suppress_mouse(event, profile):
+            return True
+        self._events.put(("mouse", event))
+        return False
+
+    def _process_events(self):
+        while True:
+            try:
+                kind, payload = self._events.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "clients":
+                self._discovery_running = False
+                self._apply_clients(payload)
+            elif kind == "key":
+                event = payload
+                foreground = event.foreground or win32.get_foreground_window()
+                profile = next((p for p, c in self.clients.items() if c.hwnd == foreground), None)
+                self.sequencer.on_key(event, profile)
+            elif kind == "mouse":
+                event = payload
+                foreground = event.foreground or win32.get_foreground_window()
+                profile = next((p for p, c in self.clients.items() if c.hwnd == foreground), None)
+                self.sequencer.on_mouse(event, profile)
+            elif kind == "manual_switch":
+                self.manual_switch(int(payload))
+            elif kind == "hotkey":
+                self._handle_hotkey(int(payload))
+            elif kind == "wall_click":
+                if self.sequencer.running:
+                    self.log(self._tr("Wall click ignored while a cycle is running."))
+                else:
+                    profile = str(payload).split("~sim", 1)[0]
+                    self.focus_profile(profile)
+            elif kind == "seq":
+                event: SequencerEvent = payload
+                self.log(event.message)
+                self.update_status(self.sequencer.status())
+                self._update_wall()
+
+    def _handle_hotkey(self, hotkey_id: int):
+        if hotkey_id == WALL_HOTKEY_ID:
+            self.toggle_wall()
+            return
+        if hotkey_id == MANUAL_NEXT_ID:
+            self.manual_switch(1)
+            return
+        if hotkey_id == MANUAL_PREV_ID:
+            self.manual_switch(-1)
+            return
+        cycle_id = self._hotkey_cycles.get(hotkey_id)
+        if cycle_id:
+            if self.sequencer.input_lock_active:
+                self.log(self._tr("Input lock active; wait before starting a cycle."))
+                return
+            self.start_cycle(cycle_id)
+
+    def _resolve_window_refs(self, refs: list[str]) -> list[str]:
+        available = list(self.clients)
+        used: set[str] = set()
+        resolved_by_ref: dict[str, str] = {}
+        # Exact stable keys win over ambiguous legacy base-profile entries.
+        for ref in refs:
+            if ref in self.clients and ref not in used:
+                resolved_by_ref[ref] = ref
+                used.add(ref)
+        for ref in refs:
+            if ref in resolved_by_ref:
+                continue
+            base = ref.split("#", 1)[0]
+            candidates = [
+                profile for profile in available
+                if profile not in used and (profile == base or profile.startswith(base + "#"))
+            ]
+            if not candidates:
+                continue
+            chosen = candidates[0]
+            used.add(chosen)
+            resolved_by_ref[ref] = chosen
+        return [resolved_by_ref[ref] for ref in refs if ref in resolved_by_ref]
+
+    def _migrate_window_refs(self):
+        changed = False
+        for cycle in self.config.cycles:
+            resolved = self._resolve_window_refs(cycle.windows)
+            if resolved and resolved != cycle.windows:
+                cycle.windows = resolved
+                changed = True
+        resolved_manual = self._resolve_window_refs(self.config.manual_windows)
+        if resolved_manual and resolved_manual != self.config.manual_windows:
+            self.config.manual_windows = resolved_manual
+            changed = True
+        if changed:
+            try:
+                self.config.save()
+            except OSError:
+                log.exception("Could not persist resolved window profiles")
+
+    def manual_switch(self, direction: int):
+        if self.sequencer.running:
+            self.log(self._tr("Manual switching is disabled while a cycle is running."))
+            return
+        profiles = self._resolve_window_refs(self.config.manual_windows)
+        if len(profiles) < 2:
+            self.log(self._tr("Manual switching: select at least two windows."))
+            return
+        foreground = win32.get_foreground_window()
+        current = next((profile for profile, client in self.clients.items() if client.hwnd == foreground), None)
+        if current in profiles:
+            index = (profiles.index(current) + direction) % len(profiles)
+        else:
+            index = 0 if direction > 0 else len(profiles) - 1
+        self.focus_profile(profiles[index])
+
+    def apply_manual_settings(self, windows: list[str], next_key: KeyBinding, prev_key: KeyBinding):
+        self.config.manual_windows = list(dict.fromkeys(windows))
+        self.config.next_hotkey = next_key
+        self.config.prev_hotkey = prev_key
+        self.config.save()
+        self._rebuild_hotkeys()
+        self.log(self._tr("Manual switching settings saved."))
+
+    # ------------------------------------------------------------------ wall
+
+    def wall_state(self) -> WallState:
+        alts = [client for client in self.alts() if client.hwnd]
+        wall_clients = [
+            WallClient(
+                profile=client.profile,
+                label=client.label,
+                hwnd=client.hwnd,
+                title=client.title,
+                iconic=client.iconic,
+            )
+            for client in alts
+        ]
+        if self.config.wall.simulation_enabled and wall_clients:
+            total = max(1, self.config.wall.simulation_count)
+            selected = list(wall_clients[:total])
+            if len(selected) < total:
+                rng = random.Random("|".join(sorted(item.profile for item in wall_clients)) + f"|{total}")
+                while len(selected) < total:
+                    base = rng.choice(wall_clients)
+                    selected.append(WallClient(
+                        profile=f"{base.profile}~sim{len(selected) + 1}",
+                        label=f"{base.label}*",
+                        hwnd=base.hwnd,
+                        title=base.title,
+                        iconic=base.iconic,
+                    ))
+            wall_clients = selected
+        clients = tuple(wall_clients)
+        on_screen = self.on_screen if any(c.profile == self.on_screen for c in clients) else None
+        return WallState(
+            clients=clients,
+            on_screen=on_screen,
+            cycle_running=self.sequencer.running,
+            labels=self.config.wall.labels,
+            badge=self.config.wall.on_screen_badge,
+            gap=self.config.wall.gap,
+            language=self.config.language,
+        )
+
+    def _update_wall(self):
+        if self.wall:
+            self.wall.set_state(self.wall_state())
+            self.wall.set_visible(self._wall_visible and self.config.wall.enabled)
+
+    def toggle_wall(self):
+        self._wall_visible = not self._wall_visible
+        self.config.wall.enabled = self._wall_visible
+        self._update_wall()
+
+    def apply_wall_settings(self, enabled: bool, monitor: int, gap: int, labels: bool,
+                            badge: bool, toggle: KeyBinding, simulation_enabled: bool = False,
+                            simulation_count: int = 9):
+        self.config.wall.enabled = enabled
+        self.config.wall.monitor = monitor
+        self.config.wall.gap = gap
+        self.config.wall.labels = labels
+        self.config.wall.on_screen_badge = badge
+        self.config.wall.toggle_hotkey = toggle
+        self.config.wall.simulation_enabled = simulation_enabled
+        self.config.wall.simulation_count = max(1, min(32, int(simulation_count)))
+        self.config.save()
+        self._wall_visible = enabled
+        if self.wall:
+            self.wall.configure(monitor, gap, labels, badge)
+        self._rebuild_hotkeys()
+        self._update_wall()
+        self.update_status(self.sequencer.status())
+
+    # --------------------------------------------------------------- hotkeys
+
+    def _rebuild_hotkeys(self):
+        if self.hotkeys:
+            self.hotkeys.stop()
+            self.hotkeys = None
+        self._hotkey_cycles.clear()
+        bindings: list[HotkeyBinding] = []
+        for index, cycle in enumerate(self.config.cycles, start=1):
+            key = cycle.start_hotkey
+            if key.vk:
+                hotkey_id = index
+                self._hotkey_cycles[hotkey_id] = cycle.id
+                bindings.append(HotkeyBinding(hotkey_id, key.vk, key.scan, key.mods, key.label))
+        toggle = self.config.wall.toggle_hotkey
+        if toggle.vk:
+            bindings.append(HotkeyBinding(WALL_HOTKEY_ID, toggle.vk, toggle.scan, toggle.mods, toggle.label))
+        if self.config.next_hotkey.vk:
+            bindings.append(HotkeyBinding(
+                MANUAL_NEXT_ID, self.config.next_hotkey.vk, self.config.next_hotkey.scan,
+                self.config.next_hotkey.mods, self.config.next_hotkey.label,
+            ))
+        if self.config.prev_hotkey.vk:
+            bindings.append(HotkeyBinding(
+                MANUAL_PREV_ID, self.config.prev_hotkey.vk, self.config.prev_hotkey.scan,
+                self.config.prev_hotkey.mods, self.config.prev_hotkey.label,
+            ))
+        if not bindings:
+            return
+        self.hotkeys = HotkeyThread(bindings, lambda hotkey_id: self._events.put(("hotkey", hotkey_id)))
+        if not self.hotkeys.start():
+            for error in self.hotkeys.errors:
+                self.log(self._trf("Hotkey: {error}", error=error))
+
+    # ---------------------------------------------------------------- config
+
+    def apply_general(self, stop_key: KeyBinding, idle_timeout: int, start_minimized: bool):
+        self.config.stop_key = stop_key
+        self.config.idle_timeout_sec = max(0, min(300, int(idle_timeout)))
+        self.config.start_minimized = bool(start_minimized)
+        self.config.save()
+
+    def save_cycle(self, cycle):
+        existing = self.config.cycle_by_id(cycle.id)
+        if existing is None:
+            self.config.cycles.append(cycle)
+        else:
+            index = self.config.cycles.index(existing)
+            self.config.cycles[index] = cycle
+        self.config.normalize()
+        self.config.save()
+        self._rebuild_hotkeys()
+        self.refresh_clients()
+
+    def remove_cycle(self, cycle_id: str):
+        self.config.cycles = [cycle for cycle in self.config.cycles if cycle.id != cycle_id]
+        self.config.normalize()
+        self.config.save()
+        self._rebuild_hotkeys()
+        self.refresh_clients()
+
+    def update_status(self, status: SequencerStatus):
+        self._last_status = status
+        self.signals.status_changed.emit(status)
+
+    # ------------------------------------------------------------------ tray
+
+    def _create_tray(self) -> QSystemTrayIcon | None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return None
+        icon = self.qapp.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+        tray = QSystemTrayIcon(icon, self.qapp)
+        tray.setToolTip("EVE Sequencer")
+        menu = QMenu()
+        menu.aboutToShow.connect(self._populate_tray_menu)
+        self._tray_menu = menu
+        tray.setContextMenu(menu)
+        tray.activated.connect(lambda reason: self.show_ui() if reason == QSystemTrayIcon.ActivationReason.DoubleClick else None)
+        tray.show()
+        self._populate_tray_menu()
+        return tray
+
+    def _populate_tray_menu(self):
+        menu = getattr(self, "_tray_menu", None)
+        if menu is None:
+            return
+        menu.clear()
+        show_action = QAction(self._tr("Settings"), menu)
+        show_action.triggered.connect(self.show_ui)
+        menu.addAction(show_action)
+        menu.addSeparator()
+        for cycle in self.config.cycles:
+            action = QAction(f"{self._tr('Start')}: {cycle.name}", menu)
+            action.triggered.connect(lambda _checked=False, cid=cycle.id: self.start_cycle(cid))
+            menu.addAction(action)
+        stop_action = QAction(self._tr("Stop cycle (Esc)"), menu)
+        stop_action.triggered.connect(self.stop_cycle)
+        menu.addAction(stop_action)
+        wall_action = QAction(self._tr("Toggle wall"), menu)
+        wall_action.triggered.connect(self.toggle_wall)
+        menu.addAction(wall_action)
+        menu.addSeparator()
+        quit_action = QAction(self._tr("Exit"), menu)
+        quit_action.triggered.connect(self.shutdown)
+        menu.addAction(quit_action)
+
+    def show_ui(self):
+        if self.ui:
+            self.ui.show()
+            self.ui.raise_()
+            self.ui.activateWindow()
+
+    def shutdown(self):
+        if self._shutting_down:
+            return
+        self._shutting_down = True
+        try:
+            self.config.save()
+        except OSError:
+            log.exception("Could not save config on exit")
+        for timer in (getattr(self, "event_timer", None), getattr(self, "discovery_timer", None),
+                      getattr(self, "sequencer_timer", None)):
+            if timer:
+                timer.stop()
+        if getattr(self, "keyboard", None):
+            self.keyboard.stop()
+        if getattr(self, "mouse", None):
+            self.mouse.stop()
+        if getattr(self, "hotkeys", None):
+            self.hotkeys.stop()
+        if getattr(self, "wall", None):
+            self.wall.stop()
+        self.qapp.quit()

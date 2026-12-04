@@ -1,0 +1,79 @@
+{
+  "clients": {},
+  "stop_key": {
+    "vk": 27,
+    "scan": 1,
+    "mods": 0,
+    "label": "Esc"
+  },
+  "idle_timeout_sec": 10,
+  "start_minimized": false,
+  "language": "en",
+  "wall": {
+    "enabled": false,
+    "monitor": 3,
+    "gap": 2,
+    "labels": true,
+    "on_screen_badge": true,
+    "simulation_enabled": false,
+    "simulation_count": 9,
+    "toggle_hotkey": {
+      "vk": 0,
+      "scan": 0,
+      "mods": 0,
+      "label": ""
+    }
+  },
+  "cycles": [
+    {
+      "id": "missiles",
+      "name": "Activate missiles",
+      "start_hotkey": {
+        "vk": 120,
+        "scan": 0,
+        "mods": 0,
+        "label": "F9"
+      },
+      "windows": [],
+      "triggers": [
+        {
+          "vk": 51,
+          "scan": 4,
+          "mods": 0,
+          "label": "3"
+        }
+      ],
+      "cooldown_ms": 0,
+      "end": {
+        "focus_first_alt": true,
+        "focus_main": true,
+        "delay_ms": 150
+      },
+      "on_abort": {
+        "focus_first_alt": false,
+        "focus_main": false,
+        "delay_ms": 150
+      },
+      "input_lock_ms": 2000,
+      "auto_advance": false,
+      "auto_advance_ms": 2000
+    }
+  ],
+  "manual_windows": [],
+  "next_hotkey": {
+    "vk": 0,
+    "scan": 0,
+    "mods": 0,
+    "label": ""
+  },
+  "prev_hotkey": {
+    "vk": 0,
+    "scan": 0,
+    "mods": 0,
+    "label": ""
+  },
+  "window_x": 100,
+  "window_y": 100,
+  "window_width": 1080,
+  "window_height": 780
+}

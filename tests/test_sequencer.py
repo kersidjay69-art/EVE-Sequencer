@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+
+from eve_sequencer import win32
+from eve_sequencer.config import ClientConfig, Config, Cycle, KeyBinding
+from eve_sequencer.sequencer import Sequencer
+
+
+class SequencerTests(unittest.TestCase):
+    def setUp(self):
+        self.now = 0.0
+        self.config = Config.default(Path("config.json"))
+        self.config.clients["main"] = ClientConfig(role="main", label="Main")
+        self.config.cycle = None  # type: ignore[attr-defined]
+        self.focus_calls: list[str] = []
+
+        def focus(profile: str) -> bool:
+            if profile not in {"a", "b", "main"}:
+                return False
+            self.focus_calls.append(profile)
+            return True
+
+        self.seq = Sequencer(self.config, focus, clock=lambda: self.now)
+        self.seq.set_clients({"a": object(), "b": object(), "main": object()})
+        self.cycle = Cycle(
+            id="test",
+            name="Test",
+            start_hotkey=KeyBinding(0x78, 0, 0, "F9"),
+            windows=["a", "b"],
+            triggers=[KeyBinding(0x33, 4, 0, "3")],
+            cooldown_ms=250,
+            delay_ms=100,
+            focus_first_alt=True,
+            focus_main=True,
+        )
+
+    def trigger(self, profile: str):
+        self.seq.on_key(win32.KeyEvent(0x33, 4, 0, False, False), profile)
+        self.seq.on_key(win32.KeyEvent(0x33, 4, 0, True, False), profile)
+
+    def test_full_cycle(self):
+        self.assertTrue(self.seq.start(self.cycle))
+        self.assertEqual(self.focus_calls, ["a"])
+        self.assertEqual(self.seq.state, Sequencer.WAITING)
+        self.trigger("b")
+        self.assertEqual(self.seq.state, Sequencer.WAITING)
+        self.trigger("a")
+        self.assertEqual(self.seq.state, Sequencer.COOLDOWN)
+        self.now = 0.3
+        self.seq.tick()
+        self.assertEqual(self.focus_calls, ["a", "b"])
+        self.trigger("b")
+        self.now = 0.6
+        self.seq.tick()
+        self.assertEqual(self.seq.state, Sequencer.FINISHING)
+        self.now = 0.7
+        self.seq.tick()
+        self.assertEqual(self.focus_calls[-1], "a")
+        self.now = 0.8
+        self.seq.tick()
+        self.assertEqual(self.focus_calls[-1], "main")
+        self.now = 1.0
+        self.seq.tick()
+        self.assertEqual(self.seq.state, Sequencer.IDLE)
+
+    def test_timeout_aborts(self):
+        self.assertTrue(self.seq.start(self.cycle))
+        self.now = 11.0
+        self.seq.tick()
+        self.assertEqual(self.seq.state, Sequencer.IDLE)
+
+    def test_stop_key_aborts(self):
+        self.assertTrue(self.seq.start(self.cycle))
+        self.seq.on_key(win32.KeyEvent(win32.VK_ESCAPE, 1, 0, True, False), "a")
+        self.assertEqual(self.seq.state, Sequencer.IDLE)
+
+    def test_injected_key_is_ignored(self):
+        self.assertTrue(self.seq.start(self.cycle))
+        self.seq.on_key(win32.KeyEvent(0x33, 4, 0, True, True), "a")
+        self.assertEqual(self.seq.state, Sequencer.WAITING)
+
+    def test_trigger_requires_foreground(self):
+        self.assertTrue(self.seq.start(self.cycle))
+        self.seq.on_key(win32.KeyEvent(0x33, 4, 0, False, False), "b")
+        self.seq.on_key(win32.KeyEvent(0x33, 4, 0, True, False), "b")
+        self.assertEqual(self.seq.state, Sequencer.WAITING)
+
+    def test_key_up_in_next_window_does_not_trigger(self):
+        self.assertTrue(self.seq.start(self.cycle))
+        # Press in A, but the key-up is observed after focus already moved to B.
+        self.seq.on_key(win32.KeyEvent(0x33, 4, 0, False, False), "a")
+        self.seq.on_key(win32.KeyEvent(0x33, 4, 0, True, False), "b")
+        self.assertEqual(self.seq.state, Sequencer.WAITING)
+        self.assertEqual(self.focus_calls, ["a"])
+        # The next genuine press in the current window works normally.
+        self.trigger("a")
+        self.assertEqual(self.seq.state, Sequencer.COOLDOWN)
+        self.now = 0.3
+        self.seq.tick()
+        self.assertEqual(self.focus_calls, ["a", "b"])
+
+    def test_duplicate_cycle_windows_are_deduplicated(self):
+        self.cycle.windows = ["a", "a", "b"]
+        self.assertTrue(self.seq.start(self.cycle))
+        self.assertEqual(self.seq.windows, ["a", "b"])
+
+    def test_input_lock_after_cycle_finish(self):
+        self.cycle.cooldown_ms = 0
+        self.cycle.delay_ms = 0
+        self.assertTrue(self.seq.start(self.cycle))
+        self.trigger("a")
+        self.trigger("b")
+        self.seq.tick()
+        self.seq.tick()
+        self.seq.tick()
+        self.assertEqual(self.seq.state, Sequencer.IDLE)
+        self.assertTrue(self.seq.input_lock_active)
+        event = win32.KeyEvent(0x33, 4, 0, True, False)
+        self.assertTrue(self.seq.should_suppress(event, "main"))
+        self.now = 2.1
+        self.assertFalse(self.seq.input_lock_active)
+        self.assertFalse(self.seq.should_suppress(event, "main"))
+
+    def test_any_key_trigger(self):
+        self.cycle.triggers = [KeyBinding(0, 0, 0, "Any key", True)]
+        self.cycle.cooldown_ms = 0
+        self.assertTrue(self.seq.start(self.cycle))
+        self.seq.on_key(win32.KeyEvent(0x41, 0, 0, False, False), "a")
+        self.seq.on_key(win32.KeyEvent(0x41, 0, 0, True, False), "a")
+        self.assertEqual(self.seq.current_profile, "b")
+
+    def test_mouse_trigger(self):
+        self.cycle.triggers = [KeyBinding(0, 0, 0, "Any mouse click", False, True, 0)]
+        self.cycle.cooldown_ms = 0
+        self.assertTrue(self.seq.start(self.cycle))
+        self.seq.on_mouse(win32.MouseEvent(1, False, False, 0), "a")
+        self.seq.on_mouse(win32.MouseEvent(1, True, False, 0), "a")
+        self.assertEqual(self.seq.current_profile, "b")
+
+    def test_mouse_trigger_click_count(self):
+        self.cycle.triggers = [KeyBinding(0, 0, 0, "Any mouse click x2", False, True, 0, 2)]
+        self.cycle.cooldown_ms = 0
+        self.assertTrue(self.seq.start(self.cycle))
+        for _ in range(2):
+            self.seq.on_mouse(win32.MouseEvent(1, False, False, 0), "a")
+            self.seq.on_mouse(win32.MouseEvent(1, True, False, 0), "a")
+            if self.seq.current_profile == "b":
+                break
+        self.assertEqual(self.seq.current_profile, "b")
+
+    def test_timer_advance_without_triggers(self):
+        self.cycle.triggers = []
+        self.cycle.auto_advance = True
+        self.cycle.auto_advance_ms = 2000
+        self.cycle.cooldown_ms = 0
+        self.cycle.delay_ms = 0
+        self.cycle.focus_first_alt = False
+        self.cycle.focus_main = False
+        self.assertTrue(self.seq.start(self.cycle))
+        self.assertEqual(self.focus_calls, ["a"])
+        self.now = 2.1
+        self.seq.tick()
+        self.assertEqual(self.focus_calls, ["a", "b"])
+        self.now = 4.2
+        self.seq.tick()
+        self.seq.tick()
+        self.assertEqual(self.seq.state, Sequencer.IDLE)
+
+    def test_skip_advances(self):
+        self.assertTrue(self.seq.start(self.cycle))
+        self.assertTrue(self.seq.skip())
+        self.assertEqual(self.focus_calls, ["a", "b"])
+
+
+if __name__ == "__main__":
+    unittest.main()

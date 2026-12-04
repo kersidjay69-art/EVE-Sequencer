@@ -1,0 +1,334 @@
+"""Configuration schema and persistence for EVE Sequencer."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import win32
+
+log = logging.getLogger(__name__)
+
+DEFAULT_STOP_KEY = {"vk": win32.VK_ESCAPE, "scan": 1, "mods": 0, "label": "Esc"}
+
+
+def _int(value: Any, default: int, minimum: int | None = None, maximum: int | None = None) -> int:
+    try:
+        result = int(value)
+    except (TypeError, ValueError):
+        result = default
+    if minimum is not None:
+        result = max(minimum, result)
+    if maximum is not None:
+        result = min(maximum, result)
+    return result
+
+
+@dataclass
+class KeyBinding:
+    vk: int
+    scan: int = 0
+    mods: int = 0
+    label: str = ""
+    any_key: bool = False
+    mouse: bool = False
+    mouse_button: int = 0  # 0 = any, 1 left, 2 right, 3 middle, 4/5 side
+    click_count: int = 1
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None, default: dict[str, Any] | None = None) -> "KeyBinding":
+        data = data or default or {}
+        vk = _int(data.get("vk"), 0, 0, 255)
+        scan = _int(data.get("scan"), 0, 0, 255)
+        mods = _int(data.get("mods"), 0, 0, 15)
+        any_key = bool(data.get("any_key", False))
+        mouse = bool(data.get("mouse", False))
+        mouse_button = _int(data.get("mouse_button"), 0, 0, 5)
+        click_count = _int(data.get("click_count"), 1, 1, 20)
+        default_label = "Any mouse click" if mouse else ("Any key" if any_key else win32.binding_label(vk, scan, mods))
+        label = str(data.get("label") or default_label)
+        return cls(vk, scan, mods, label, any_key, mouse, mouse_button, click_count)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"vk": self.vk, "scan": self.scan, "mods": self.mods,
+                "label": self.label, "any_key": self.any_key,
+                "mouse": self.mouse, "mouse_button": self.mouse_button,
+                "click_count": self.click_count}
+
+    def matches(self, event: win32.KeyEvent) -> bool:
+        return self.any_key or (event.vk == self.vk and event.scan == self.scan and event.mods == self.mods)
+
+    def matches_mouse(self, button: int) -> bool:
+        return self.mouse and (self.mouse_button == 0 or self.mouse_button == button)
+
+
+@dataclass
+class ClientConfig:
+    role: str = "alt"
+    label: str = ""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> "ClientConfig":
+        data = data or {}
+        role = "main" if str(data.get("role", "alt")).lower() == "main" else "alt"
+        return cls(role=role, label=str(data.get("label", "")))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"role": self.role, "label": self.label}
+
+
+@dataclass
+class WallConfig:
+    enabled: bool = False
+    monitor: int = 3
+    gap: int = 2
+    labels: bool = True
+    on_screen_badge: bool = True
+    simulation_enabled: bool = False
+    simulation_count: int = 9
+    toggle_hotkey: KeyBinding = field(default_factory=lambda: KeyBinding(0, 0, 0, ""))
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None) -> "WallConfig":
+        data = data or {}
+        return cls(
+            enabled=bool(data.get("enabled", False)),
+            monitor=_int(data.get("monitor"), 3, 1, 16),
+            gap=_int(data.get("gap"), 2, 0, 64),
+            labels=bool(data.get("labels", True)),
+            on_screen_badge=bool(data.get("on_screen_badge", True)),
+            simulation_enabled=bool(data.get("simulation_enabled", False)),
+            simulation_count=_int(data.get("simulation_count"), 9, 1, 32),
+            toggle_hotkey=KeyBinding.from_dict(
+                data.get("toggle_hotkey"),
+                {"vk": 0, "scan": 0, "mods": 0, "label": ""},
+            ),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "monitor": self.monitor,
+            "gap": self.gap,
+            "labels": self.labels,
+            "on_screen_badge": self.on_screen_badge,
+            "simulation_enabled": self.simulation_enabled,
+            "simulation_count": self.simulation_count,
+            "toggle_hotkey": self.toggle_hotkey.to_dict(),
+        }
+
+
+@dataclass
+class Cycle:
+    id: str
+    name: str
+    start_hotkey: KeyBinding
+    windows: list[str] = field(default_factory=list)
+    triggers: list[KeyBinding] = field(default_factory=list)
+    cooldown_ms: int = 0
+    delay_ms: int = 150
+    input_lock_ms: int = 2000
+    auto_advance: bool = False
+    auto_advance_ms: int = 2000
+    focus_first_alt: bool = True
+    focus_main: bool = True
+    abort_focus_first_alt: bool = False
+    abort_focus_main: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], index: int = 0) -> "Cycle":
+        data = data or {}
+        end = data.get("end") or {}
+        abort = data.get("on_abort") or {}
+        cycle_id = str(data.get("id") or f"cycle{index + 1}")
+        name = str(data.get("name") or cycle_id)
+        start = KeyBinding.from_dict(data.get("start_hotkey"))
+        triggers = [KeyBinding.from_dict(item) for item in (data.get("triggers") or []) if isinstance(item, dict)]
+        windows = [str(item) for item in (data.get("windows") or []) if item]
+        return cls(
+            id=cycle_id,
+            name=name,
+            start_hotkey=start,
+            windows=windows,
+            triggers=triggers,
+            cooldown_ms=_int(data.get("cooldown_ms"), 0, 0, 10000),
+            input_lock_ms=_int(data.get("input_lock_ms"), 2000, 0, 30000),
+            auto_advance=bool(data.get("auto_advance", False)),
+            auto_advance_ms=_int(data.get("auto_advance_ms"), 2000, 100, 60000),
+            delay_ms=_int(end.get("delay_ms"), _int(data.get("delay_ms"), 150), 0, 10000),
+            focus_first_alt=bool(end.get("focus_first_alt", True)),
+            focus_main=bool(end.get("focus_main", True)),
+            abort_focus_first_alt=bool(abort.get("focus_first_alt", False)),
+            abort_focus_main=bool(abort.get("focus_main", False)),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "start_hotkey": self.start_hotkey.to_dict(),
+            "windows": list(self.windows),
+            "triggers": [item.to_dict() for item in self.triggers],
+            "cooldown_ms": self.cooldown_ms,
+            "input_lock_ms": self.input_lock_ms,
+            "auto_advance": self.auto_advance,
+            "auto_advance_ms": self.auto_advance_ms,
+            "end": {
+                "focus_first_alt": self.focus_first_alt,
+                "focus_main": self.focus_main,
+                "delay_ms": self.delay_ms,
+            },
+            "on_abort": {
+                "focus_first_alt": self.abort_focus_first_alt,
+                "focus_main": self.abort_focus_main,
+                "delay_ms": self.delay_ms,
+            },
+        }
+
+
+@dataclass
+class Config:
+    path: Path
+    clients: dict[str, ClientConfig] = field(default_factory=dict)
+    stop_key: KeyBinding = field(default_factory=lambda: KeyBinding.from_dict(DEFAULT_STOP_KEY))
+    idle_timeout_sec: int = 10
+    start_minimized: bool = False
+    language: str = "en"
+    wall: WallConfig = field(default_factory=WallConfig)
+    cycles: list[Cycle] = field(default_factory=list)
+    manual_windows: list[str] = field(default_factory=list)
+    next_hotkey: KeyBinding = field(default_factory=lambda: KeyBinding(0, 0, 0, ""))
+    prev_hotkey: KeyBinding = field(default_factory=lambda: KeyBinding(0, 0, 0, ""))
+    window_x: int = 100
+    window_y: int = 100
+    window_width: int = 1080
+    window_height: int = 780
+
+    @classmethod
+    def default(cls, path: Path) -> "Config":
+        return cls(path=Path(path))
+
+    @classmethod
+    def load(cls, path: Path) -> "Config":
+        path = Path(path)
+        if not path.exists():
+            config = cls.default(path)
+            config.save()
+            return config
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as ex:
+            log.error("Could not read %s: %s; using defaults", path, ex)
+            return cls.default(path)
+        config = cls(
+            path=path,
+            clients={str(k): ClientConfig.from_dict(v) for k, v in (raw.get("clients") or {}).items() if isinstance(v, dict)},
+            stop_key=KeyBinding.from_dict(raw.get("stop_key"), DEFAULT_STOP_KEY),
+            idle_timeout_sec=_int(raw.get("idle_timeout_sec"), 10, 0, 300),
+            start_minimized=bool(raw.get("start_minimized", False)),
+            language=str(raw.get("language", "en")),
+            wall=WallConfig.from_dict(raw.get("wall")),
+            cycles=[Cycle.from_dict(item, i) for i, item in enumerate(raw.get("cycles") or []) if isinstance(item, dict)],
+            manual_windows=[str(item) for item in (raw.get("manual_windows") or []) if item],
+            next_hotkey=KeyBinding.from_dict(raw.get("next_hotkey"), {"vk": 0, "scan": 0, "mods": 0, "label": ""}),
+            prev_hotkey=KeyBinding.from_dict(raw.get("prev_hotkey"), {"vk": 0, "scan": 0, "mods": 0, "label": ""}),
+            window_x=_int(raw.get("window_x"), 100, -10000, 10000),
+            window_y=_int(raw.get("window_y"), 100, -10000, 10000),
+            window_width=_int(raw.get("window_width"), 1080, 600, 5000),
+            window_height=_int(raw.get("window_height"), 780, 400, 5000),
+        )
+        config.normalize()
+        return config
+
+    def normalize(self):
+        self.idle_timeout_sec = max(0, min(300, int(self.idle_timeout_sec)))
+        self.language = "ru" if str(self.language).lower() == "ru" else "en"
+        mains = [profile for profile, item in self.clients.items() if item.role == "main"]
+        if len(mains) > 1:
+            for profile in mains[1:]:
+                self.clients[profile].role = "alt"
+        for cycle in self.cycles:
+            cycle.windows = list(dict.fromkeys(cycle.windows))
+            cycle.triggers = [trigger for trigger in cycle.triggers if trigger.vk or trigger.any_key or trigger.mouse]
+            for trigger in cycle.triggers:
+                trigger.click_count = max(1, min(20, int(trigger.click_count)))
+            cycle.cooldown_ms = max(0, min(10000, int(cycle.cooldown_ms)))
+            cycle.input_lock_ms = max(0, min(30000, int(cycle.input_lock_ms)))
+            # Timer switching is intentionally disabled in this build. Keep the
+            # fields for a future patch, but never let a saved config re-enable it.
+            cycle.auto_advance = False
+            cycle.auto_advance_ms = max(100, min(60000, int(cycle.auto_advance_ms)))
+            cycle.delay_ms = max(0, min(10000, int(cycle.delay_ms)))
+        self.manual_windows = list(dict.fromkeys(self.manual_windows))
+        # IDs must be stable and unique.
+        seen: set[str] = set()
+        for index, cycle in enumerate(self.cycles):
+            base = cycle.id or f"cycle{index + 1}"
+            candidate = base
+            suffix = 2
+            while candidate in seen:
+                candidate = f"{base}-{suffix}"
+                suffix += 1
+            cycle.id = candidate
+            seen.add(candidate)
+
+    def auto_labels(self) -> None:
+        alts = [profile for profile, item in self.clients.items() if item.role == "alt"]
+        for index, profile in enumerate(sorted(alts), start=1):
+            if not self.clients[profile].label or self.clients[profile].label.startswith("Alt"):
+                self.clients[profile].label = f"Alt{index}"
+        for profile, item in self.clients.items():
+            if not item.label:
+                item.label = "Main" if item.role == "main" else f"Alt{profile}"
+
+    def main_profile(self) -> str | None:
+        for profile, item in self.clients.items():
+            if item.role == "main":
+                return profile
+        return None
+
+    def cycle_by_id(self, cycle_id: str) -> Cycle | None:
+        for cycle in self.cycles:
+            if cycle.id == cycle_id:
+                return cycle
+        return None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "clients": {profile: item.to_dict() for profile, item in self.clients.items()},
+            "stop_key": self.stop_key.to_dict(),
+            "idle_timeout_sec": self.idle_timeout_sec,
+            "start_minimized": self.start_minimized,
+            "language": self.language,
+            "wall": self.wall.to_dict(),
+            "cycles": [cycle.to_dict() for cycle in self.cycles],
+            "manual_windows": list(self.manual_windows),
+            "next_hotkey": self.next_hotkey.to_dict(),
+            "prev_hotkey": self.prev_hotkey.to_dict(),
+            "window_x": self.window_x,
+            "window_y": self.window_y,
+            "window_width": self.window_width,
+            "window_height": self.window_height,
+        }
+
+    def save(self) -> None:
+        self.normalize()
+        self.path = Path(self.path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
+        fd, temp_name = tempfile.mkstemp(prefix=".eve-sequencer-", suffix=".json", dir=str(self.path.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+            os.replace(temp_name, self.path)
+        except Exception:
+            try:
+                os.unlink(temp_name)
+            except OSError:
+                pass
+            raise

@@ -1,0 +1,13 @@
+# Логи и локальные конфиги
+config.json
+sequencer.log
+*.log
+*.pyc
+__pycache__/
+build/
+dist/
+*.spec
+.venv/
+*.zip
+.idea/
+.vscode/

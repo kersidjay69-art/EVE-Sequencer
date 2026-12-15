@@ -4,7 +4,8 @@ Focus-only window sequencer and live DWM preview wall for EVE Online multiboxing
 
 **Author:** Kersid Jay ([@kersidjay69-art](https://github.com/kersidjay69-art))  
 **Repository:** https://github.com/kersidjay69-art/EVE-Sequencer  
-**Version:** 1.0.0  
+**Changelog:** [CHANGELOG.md](CHANGELOG.md)  
+**Version:** 1.1.0  
 **License:** MIT
 
 EVE Sequencer is an independent desktop helper. It is not affiliated with,

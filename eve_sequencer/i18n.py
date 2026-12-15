@@ -116,6 +116,7 @@ RU = {
     "Remove preset '{name}'?": "Удалить пресет «{name}»?",
     "Move up": "Вверх",
     "Move down": "Вниз",
+    "Drag rows to change switching order": "Перетаскивай строки мышкой, чтобы менять порядок переключения",
     "Manual switching settings saved.": "Настройки переключения сохранены.",
     "Manual switching is disabled while a cycle is running.": (
         "Ручное переключение отключено, пока идёт цикл."

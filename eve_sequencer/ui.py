@@ -146,6 +146,37 @@ class HotkeyButton(QPushButton):
         event.accept()
 
 
+class ReorderTableWidget(QTableWidget):
+    """Table whose rows can be reordered by dragging."""
+
+    rowsDropped = Signal(int, int)
+
+    def __init__(self, rows: int, columns: int, parent=None):
+        super().__init__(rows, columns, parent)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.setDragDropOverwriteMode(False)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+
+    def dropEvent(self, event):
+        source = self.currentRow()
+        if source < 0:
+            event.ignore()
+            return
+        point = event.position().toPoint()
+        index = self.indexAt(point)
+        target = index.row() if index.isValid() else self.rowCount() - 1
+        if 0 <= target < self.rowCount() and target != source:
+            self.rowsDropped.emit(source, target)
+            event.accept()
+            return
+        event.ignore()
+
+
 class MainWindow(QMainWindow):
     settings_names_ready = Signal(dict)
     settings_portraits_ready = Signal(dict)
@@ -249,7 +280,8 @@ class MainWindow(QMainWindow):
     def _build_windows_tab(self):
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        self.window_table = QTableWidget(0, 5, tab)
+        self.window_table = ReorderTableWidget(0, 5, tab)
+        self.window_table.rowsDropped.connect(self._move_window_to)
         self.window_table.setHorizontalHeaderLabels(["Profile", "Nick", "Monitor", "Role", "Label"])
         self.window_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.window_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -279,6 +311,8 @@ class MainWindow(QMainWindow):
         buttons.addWidget(down)
         buttons.addStretch(1)
         layout.addLayout(buttons)
+        drag_hint = QLabel(self._tr("Drag rows to change switching order"), tab)
+        layout.addWidget(drag_hint)
         self.tabs.addTab(tab, "Windows")
 
     def refresh_clients(self):
@@ -348,34 +382,38 @@ class MainWindow(QMainWindow):
         row = self.window_table.currentRow()
         if row < 0:
             return
-        target = row + delta
-        if not 0 <= target < self.window_table.rowCount():
-            return
+        self._move_window_to(row, row + delta)
+
+    def _move_window_to(self, source: int, target: int):
         visible = []
         for index in range(self.window_table.rowCount()):
             item = self.window_table.item(index, 0)
             if item:
                 visible.append(item.text())
-        if row >= len(visible) or target >= len(visible):
+        if not (0 <= source < len(visible) and 0 <= target < len(visible)):
             return
-        visible[row], visible[target] = visible[target], visible[row]
+        if source == target:
+            return
+        profile = visible.pop(source)
+        visible.insert(target, profile)
         visible_set = set(visible)
         # Preserve offline/non-visible profiles in their slots while applying
         # the new relative order of the visible rows.
         new_order = []
         visible_iter = iter(visible)
-        for profile in self.app.config.window_order:
-            if profile in visible_set:
+        for stored in self.app.config.window_order:
+            if stored in visible_set:
                 candidate = next(visible_iter, None)
                 if candidate is not None:
                     new_order.append(candidate)
             else:
-                new_order.append(profile)
+                new_order.append(stored)
         new_order.extend(profile for profile in visible if profile not in new_order)
         self.app.config.window_order = list(dict.fromkeys(new_order))
         self.app.config.save()
         self.refresh_clients()
-        self.window_table.setCurrentCell(target, 0)
+        if 0 <= target < self.window_table.rowCount():
+            self.window_table.setCurrentCell(target, 0)
         self.refresh_cycles()
 
     # -------------------------------------------------------------- cycles tab

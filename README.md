@@ -25,6 +25,9 @@ endorsed by, or approved by CCP Games.
 - Multiple named switching presets, each with its own window set and hotkeys.
 - Offline windows remain visible in cycle/switch lists (grey) and keep their
   selection; running clients are shown normally.
+- A global alt order can be set in the **Windows** tab with **Move up / Move
+  down**; it controls the order used by manual switching and is the default for
+  newly created cycles.
 - Focus delay, cooldown, input lock, and end/abort focus behaviour.
 - Live DWM thumbnail wall on a selected monitor, with optional layout
   simulation for testing.

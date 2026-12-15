@@ -241,6 +241,7 @@ class Config:
     window_y: int = 100
     window_width: int = 1080
     window_height: int = 780
+    window_order: list[str] = field(default_factory=list)
 
     @classmethod
     def default(cls, path: Path) -> "Config":
@@ -280,6 +281,7 @@ class Config:
             window_y=_int(raw.get("window_y"), 100, -10000, 10000),
             window_width=_int(raw.get("window_width"), 1080, 600, 5000),
             window_height=_int(raw.get("window_height"), 780, 400, 5000),
+            window_order=[str(item) for item in (raw.get("window_order") or []) if item],
         )
         config.normalize()
         return config
@@ -304,6 +306,7 @@ class Config:
             cycle.auto_advance_ms = max(100, min(60000, int(cycle.auto_advance_ms)))
             cycle.delay_ms = max(0, min(10000, int(cycle.delay_ms)))
         self.manual_windows = list(dict.fromkeys(self.manual_windows))
+        self.window_order = list(dict.fromkeys(self.window_order))
         if not self.manual_presets:
             self.manual_presets = [ManualPreset(
                 id="manual1",
@@ -390,6 +393,7 @@ class Config:
             "window_y": self.window_y,
             "window_width": self.window_width,
             "window_height": self.window_height,
+            "window_order": list(self.window_order),
         }
 
     def save(self) -> None:

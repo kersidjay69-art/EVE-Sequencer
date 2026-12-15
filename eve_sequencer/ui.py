@@ -268,9 +268,15 @@ class MainWindow(QMainWindow):
         auto.clicked.connect(self._auto_labels)
         make_main = QPushButton("Set selected as main")
         make_main.clicked.connect(self._set_selected_main)
+        up = QPushButton(self._tr("Move up"))
+        up.clicked.connect(lambda: self._move_window_row(-1))
+        down = QPushButton(self._tr("Move down"))
+        down.clicked.connect(lambda: self._move_window_row(1))
         buttons.addWidget(refresh)
         buttons.addWidget(auto)
         buttons.addWidget(make_main)
+        buttons.addWidget(up)
+        buttons.addWidget(down)
         buttons.addStretch(1)
         layout.addLayout(buttons)
         self.tabs.addTab(tab, "Windows")
@@ -280,7 +286,11 @@ class MainWindow(QMainWindow):
             return
         self._updating = True
         try:
-            clients = list(self.app.clients.values())
+            order = {profile: index for index, profile in enumerate(self.app.config.window_order)}
+            clients = sorted(
+                self.app.clients.values(),
+                key=lambda client: (order.get(client.profile, len(order) + 1), client.profile.lower()),
+            )
             self.window_table.setRowCount(len(clients))
             for row, client in enumerate(clients):
                 profile_item = QTableWidgetItem(client.profile)
@@ -333,6 +343,40 @@ class MainWindow(QMainWindow):
         item = self.window_table.item(row, 0)
         if item:
             self.app.set_client_role(item.text(), "main")
+
+    def _move_window_row(self, delta: int):
+        row = self.window_table.currentRow()
+        if row < 0:
+            return
+        target = row + delta
+        if not 0 <= target < self.window_table.rowCount():
+            return
+        visible = []
+        for index in range(self.window_table.rowCount()):
+            item = self.window_table.item(index, 0)
+            if item:
+                visible.append(item.text())
+        if row >= len(visible) or target >= len(visible):
+            return
+        visible[row], visible[target] = visible[target], visible[row]
+        visible_set = set(visible)
+        # Preserve offline/non-visible profiles in their slots while applying
+        # the new relative order of the visible rows.
+        new_order = []
+        visible_iter = iter(visible)
+        for profile in self.app.config.window_order:
+            if profile in visible_set:
+                candidate = next(visible_iter, None)
+                if candidate is not None:
+                    new_order.append(candidate)
+            else:
+                new_order.append(profile)
+        new_order.extend(profile for profile in visible if profile not in new_order)
+        self.app.config.window_order = list(dict.fromkeys(new_order))
+        self.app.config.save()
+        self.refresh_clients()
+        self.window_table.setCurrentCell(target, 0)
+        self.refresh_cycles()
 
     # -------------------------------------------------------------- cycles tab
 
@@ -604,7 +648,10 @@ class MainWindow(QMainWindow):
             id=f"{base}{index}",
             name=f"{self._tr('Cycle')} {index}",
             start_hotkey=KeyBinding(0, 0, 0, ""),
-            windows=[profile for profile in self.app.config.clients if self.app.config.clients[profile].role != "main"],
+            windows=self.app.sort_by_window_order([
+                profile for profile in self.app.config.clients
+                if self.app.config.clients[profile].role != "main"
+            ]),
             triggers=[],
         )
         self.app.save_cycle(cycle)
@@ -768,11 +815,8 @@ class MainWindow(QMainWindow):
             self._manual_rebuilding = False
 
     def _manual_profile_sort_key(self, profile: str):
-        client = self.app.clients.get(profile)
-        saved = self.app.config.clients.get(profile)
-        role = client.role if client else (saved.role if saved else "alt")
-        label = client.label if client else (saved.label if saved else "")
-        return (role != "main", label.lower(), profile.lower())
+        order = {item: index for index, item in enumerate(self.app.config.window_order)}
+        return (order.get(profile, len(order) + 1), profile.lower())
 
     def _manual_profile_text(self, profile: str) -> str:
         client = self.app.clients.get(profile)

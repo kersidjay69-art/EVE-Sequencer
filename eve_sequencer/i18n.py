@@ -114,6 +114,8 @@ RU = {
     "Rename preset": "Переименовать пресет",
     "At least one preset must remain.": "Должен остаться хотя бы один пресет.",
     "Remove preset '{name}'?": "Удалить пресет «{name}»?",
+    "Move up": "Вверх",
+    "Move down": "Вниз",
     "Manual switching settings saved.": "Настройки переключения сохранены.",
     "Manual switching is disabled while a cycle is running.": (
         "Ручное переключение отключено, пока идёт цикл."

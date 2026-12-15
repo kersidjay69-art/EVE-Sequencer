@@ -205,6 +205,11 @@ class EveSequencerApp(QObject):
     def alts(self) -> list[Client]:
         return [client for client in self.clients.values() if client.role != "main"]
 
+    def sort_by_window_order(self, profiles: list[str]) -> list[str]:
+        order = {profile: index for index, profile in enumerate(self.config.window_order)}
+        return sorted(profiles, key=lambda profile: (
+            order.get(profile, len(order) + 1), profile.lower()))
+
     def set_client_role(self, profile: str, role: str):
         if profile not in self.config.clients:
             return
@@ -410,6 +415,10 @@ class EveSequencerApp(QObject):
         if resolved_manual != self.config.manual_windows:
             self.config.manual_windows = resolved_manual
             changed = True
+        resolved_order = self._resolve_window_refs(self.config.window_order, keep_unresolved=True)
+        if resolved_order != self.config.window_order:
+            self.config.window_order = resolved_order
+            changed = True
         if changed:
             try:
                 self.config.save()
@@ -422,7 +431,7 @@ class EveSequencerApp(QObject):
             return
         preset = self.config.manual_preset()
         refs = preset.windows if preset else self.config.manual_windows
-        profiles = self._resolve_window_refs(refs)
+        profiles = self.sort_by_window_order(self._resolve_window_refs(refs))
         if len(profiles) < 2:
             self.log(self._tr("Manual switching: select at least two windows."))
             return

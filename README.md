@@ -49,7 +49,8 @@ endorsed by, or approved by CCP Games.
 The program observes input with low-level Windows hooks. Trigger key-downs can
 be briefly suppressed during a focus transition or the post-cycle input lock;
 key-up events are never suppressed, so a command cannot stay logically held.
-This is local input blocking, not input injection.
+The input lock blocks only unmodified keys and leaves Alt/Win/Ctrl system
+shortcuts usable. This is local input blocking, not input injection.
 
 ## How it works
 
@@ -153,7 +154,8 @@ They can contain character names, profile names, and window positions. Do not
 publish them.
 
 `config.example.json` is a sanitized example. Replace profile names and hotkeys
-with your own.
+with your own. If `config.json` is malformed, a copy is saved as
+`config.broken-<timestamp>.json` before defaults are loaded.
 
 ## Tests
 

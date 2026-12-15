@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from eve_sequencer.config import ClientConfig, Config, Cycle, KeyBinding
+from eve_sequencer.config import ClientConfig, Config, Cycle, KeyBinding, ManualPreset
 from eve_sequencer.discovery import parse_profile
 
 
@@ -46,6 +46,34 @@ class ConfigTests(unittest.TestCase):
         payload = json.dumps(config.to_dict())
         self.assertIn("cycles", payload)
         self.assertIn("wall", payload)
+
+    def test_legacy_manual_settings_become_default_preset(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text(json.dumps({
+                "manual_windows": ["a", "b"],
+                "next_hotkey": {"vk": 120, "scan": 0, "mods": 0, "label": "F9"},
+                "prev_hotkey": {"vk": 121, "scan": 0, "mods": 0, "label": "F10"},
+            }), encoding="utf-8")
+            config = Config.load(path)
+            self.assertEqual(len(config.manual_presets), 1)
+            self.assertEqual(config.manual_presets[0].windows, ["a", "b"])
+            self.assertEqual(config.manual_preset().id, config.active_manual_preset)
+
+    def test_manual_presets_roundtrip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            config = Config.default(path)
+            config.manual_presets = [
+                ManualPreset(id="one", name="PvE", windows=["a", "b"]),
+                ManualPreset(id="two", name="PvP", windows=["b", "c"]),
+            ]
+            config.active_manual_preset = "two"
+            config.save()
+            loaded = Config.load(path)
+            self.assertEqual([item.name for item in loaded.manual_presets], ["PvE", "PvP"])
+            self.assertEqual(loaded.manual_preset().windows, ["b", "c"])
+            self.assertEqual(loaded.manual_windows, ["b", "c"])
 
 
 if __name__ == "__main__":

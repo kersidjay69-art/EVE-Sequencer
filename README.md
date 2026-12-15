@@ -22,6 +22,9 @@ endorsed by, or approved by CCP Games.
   - **any mouse click**, optionally requiring 2–20 clicks.
 - Manual switching between selected windows with keyboard or mouse buttons,
   including Mouse 4 / Mouse 5.
+- Multiple named switching presets, each with its own window set and hotkeys.
+- Offline windows remain visible in cycle/switch lists (grey) and keep their
+  selection; running clients are shown normally.
 - Focus delay, cooldown, input lock, and end/abort focus behaviour.
 - Live DWM thumbnail wall on a selected monitor, with optional layout
   simulation for testing.
@@ -112,13 +115,19 @@ loading a config forces them off.
 
 Open the **Switch** tab:
 
-1. Tick the windows that should participate.
-2. Assign **Next window** and **Previous window** by pressing a key or a mouse
+1. Choose a preset, or use **Add preset**, **Rename**, and **Remove preset**.
+2. Tick the windows that should participate. Offline saved windows are shown in
+   grey and stay selected.
+3. Assign **Next window** and **Previous window** by pressing a key or a mouse
    button over the hotkey field.
-3. Click **Save switching**.
+4. Click **Save switching**.
 
-The selection is kept separately and is not rebuilt from transient checkbox
-state. If fewer than two windows are selected, manual switching is a no-op.
+Each preset stores its own window set and hotkeys. The selection is kept
+separately and is not rebuilt from transient checkbox state. If fewer than two
+selected windows are running, manual switching is a no-op.
+
+Cycle windows behave the same way: saved windows are shown even while their
+clients are offline, in grey, and checked windows are persisted exactly.
 
 ## Wall
 

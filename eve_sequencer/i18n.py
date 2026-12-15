@@ -106,6 +106,14 @@ RU = {
     "Next window": "Следующее окно",
     "Previous window": "Предыдущее окно",
     "Save switching": "Сохранить переключение",
+    "Preset": "Пресет",
+    "Add preset": "Добавить пресет",
+    "Rename": "Переименовать",
+    "Remove preset": "Удалить пресет",
+    "Preset name": "Название пресета",
+    "Rename preset": "Переименовать пресет",
+    "At least one preset must remain.": "Должен остаться хотя бы один пресет.",
+    "Remove preset '{name}'?": "Удалить пресет «{name}»?",
     "Manual switching settings saved.": "Настройки переключения сохранены.",
     "Manual switching is disabled while a cycle is running.": (
         "Ручное переключение отключено, пока идёт цикл."

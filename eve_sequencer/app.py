@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QStyle, QSystemTrayIcon
 
 from . import win32
 from . import i18n
-from .config import Config, KeyBinding
+from .config import Config, KeyBinding, ManualPreset
 from .discovery import Client, Discovery
 from .hotkeys import HotkeyBinding, HotkeyThread
 from .sequencer import Sequencer, SequencerEvent, SequencerStatus
@@ -242,10 +242,6 @@ class EveSequencerApp(QObject):
         if self.sequencer.running:
             self.log(self._tr("A cycle is already running."))
             return
-        resolved = self._resolve_window_refs(cycle.windows)
-        if resolved:
-            cycle.windows = resolved
-            self.config.save()
         self.sequencer.set_clients(self.clients)
         if self.sequencer.start(cycle):
             self._update_wall()
@@ -298,9 +294,12 @@ class EveSequencerApp(QObject):
     def _on_mouse_event(self, event: win32.MouseEvent) -> bool:
         if not event.injected and not self.sequencer.running:
             direction = 0
-            if self.config.next_hotkey.mouse and self.config.next_hotkey.matches_mouse(event.button):
+            preset = self.config.manual_preset()
+            next_key = preset.next_hotkey if preset else self.config.next_hotkey
+            prev_key = preset.prev_hotkey if preset else self.config.prev_hotkey
+            if next_key.mouse and next_key.matches_mouse(event.button):
                 direction = 1
-            elif self.config.prev_hotkey.mouse and self.config.prev_hotkey.matches_mouse(event.button):
+            elif prev_key.mouse and prev_key.matches_mouse(event.button):
                 direction = -1
             if direction:
                 if event.is_up:
@@ -365,7 +364,7 @@ class EveSequencerApp(QObject):
                 return
             self.start_cycle(cycle_id)
 
-    def _resolve_window_refs(self, refs: list[str]) -> list[str]:
+    def _resolve_window_refs(self, refs: list[str], keep_unresolved: bool = False) -> list[str]:
         available = list(self.clients)
         used: set[str] = set()
         resolved_by_ref: dict[str, str] = {}
@@ -387,17 +386,28 @@ class EveSequencerApp(QObject):
             chosen = candidates[0]
             used.add(chosen)
             resolved_by_ref[ref] = chosen
-        return [resolved_by_ref[ref] for ref in refs if ref in resolved_by_ref]
+        result: list[str] = []
+        for ref in refs:
+            if ref in resolved_by_ref:
+                result.append(resolved_by_ref[ref])
+            elif keep_unresolved:
+                result.append(ref)
+        return result
 
     def _migrate_window_refs(self):
         changed = False
         for cycle in self.config.cycles:
-            resolved = self._resolve_window_refs(cycle.windows)
-            if resolved and resolved != cycle.windows:
+            resolved = self._resolve_window_refs(cycle.windows, keep_unresolved=True)
+            if resolved != cycle.windows:
                 cycle.windows = resolved
                 changed = True
-        resolved_manual = self._resolve_window_refs(self.config.manual_windows)
-        if resolved_manual and resolved_manual != self.config.manual_windows:
+        for preset in self.config.manual_presets:
+            resolved = self._resolve_window_refs(preset.windows, keep_unresolved=True)
+            if resolved != preset.windows:
+                preset.windows = resolved
+                changed = True
+        resolved_manual = self._resolve_window_refs(self.config.manual_windows, keep_unresolved=True)
+        if resolved_manual != self.config.manual_windows:
             self.config.manual_windows = resolved_manual
             changed = True
         if changed:
@@ -410,7 +420,9 @@ class EveSequencerApp(QObject):
         if self.sequencer.running:
             self.log(self._tr("Manual switching is disabled while a cycle is running."))
             return
-        profiles = self._resolve_window_refs(self.config.manual_windows)
+        preset = self.config.manual_preset()
+        refs = preset.windows if preset else self.config.manual_windows
+        profiles = self._resolve_window_refs(refs)
         if len(profiles) < 2:
             self.log(self._tr("Manual switching: select at least two windows."))
             return
@@ -422,13 +434,61 @@ class EveSequencerApp(QObject):
             index = 0 if direction > 0 else len(profiles) - 1
         self.focus_profile(profiles[index])
 
-    def apply_manual_settings(self, windows: list[str], next_key: KeyBinding, prev_key: KeyBinding):
-        self.config.manual_windows = list(dict.fromkeys(windows))
-        self.config.next_hotkey = next_key
-        self.config.prev_hotkey = prev_key
+    def apply_manual_settings(self, windows: list[str], next_key: KeyBinding, prev_key: KeyBinding,
+                              preset_id: str | None = None):
+        preset = self.config.manual_preset() if preset_id is None else next(
+            (item for item in self.config.manual_presets if item.id == preset_id), None)
+        if preset is None:
+            return
+        preset.windows = list(dict.fromkeys(windows))
+        preset.next_hotkey = next_key
+        preset.prev_hotkey = prev_key
+        self.config.active_manual_preset = preset.id
         self.config.save()
         self._rebuild_hotkeys()
         self.log(self._tr("Manual switching settings saved."))
+
+    def add_manual_preset(self, name: str) -> ManualPreset | None:
+        existing = {preset.id for preset in self.config.manual_presets}
+        index = 1
+        while f"manual{index}" in existing:
+            index += 1
+        name = name.strip() or f"Group {index}"
+        preset = ManualPreset(id=f"manual{index}", name=name, windows=[])
+        self.config.manual_presets.append(preset)
+        self.config.active_manual_preset = preset.id
+        self.config.save()
+        self._rebuild_hotkeys()
+        return preset
+
+    def rename_manual_preset(self, preset_id: str, name: str) -> bool:
+        for preset in self.config.manual_presets:
+            if preset.id == preset_id:
+                preset.name = name.strip() or preset.name
+                self.config.save()
+                return True
+        return False
+
+    def remove_manual_preset(self, preset_id: str) -> bool:
+        if len(self.config.manual_presets) <= 1:
+            return False
+        remaining = [preset for preset in self.config.manual_presets if preset.id != preset_id]
+        if len(remaining) == len(self.config.manual_presets):
+            return False
+        self.config.manual_presets = remaining
+        if self.config.active_manual_preset == preset_id:
+            self.config.active_manual_preset = remaining[0].id
+        self.config.save()
+        self._rebuild_hotkeys()
+        return True
+
+    def select_manual_preset(self, preset_id: str) -> bool:
+        if not any(preset.id == preset_id for preset in self.config.manual_presets):
+            return False
+        self.config.active_manual_preset = preset_id
+        self.config.save()
+        self._rebuild_hotkeys()
+        return True
 
     # ------------------------------------------------------------------ wall
 
@@ -527,6 +587,7 @@ class EveSequencerApp(QObject):
                 MANUAL_PREV_ID, self.config.prev_hotkey.vk, self.config.prev_hotkey.scan,
                 self.config.prev_hotkey.mods, self.config.prev_hotkey.label,
             ))
+        # Keyboard bindings above come from the active preset via the legacy mirror.
         if not bindings:
             return
         self.hotkeys = HotkeyThread(bindings, lambda hotkey_id: self._events.put(("hotkey", hotkey_id)))

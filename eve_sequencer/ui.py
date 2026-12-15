@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal, QTimer, QSize, QRect
-from PySide6.QtGui import QColor, QCloseEvent, QIcon, QKeyEvent, QPixmap
+from PySide6.QtGui import QBrush, QColor, QCloseEvent, QIcon, QKeyEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -480,10 +480,7 @@ class MainWindow(QMainWindow):
             self.cycle_end_main.setChecked(cycle.focus_main)
             self.cycle_abort_first.setChecked(cycle.abort_focus_first_alt)
             self.cycle_abort_main.setChecked(cycle.abort_focus_main)
-            ordered = [
-                profile for profile in self.app._resolve_window_refs(cycle.windows)
-                if profile in self.app.clients
-            ]
+            ordered = self.app._resolve_window_refs(cycle.windows, keep_unresolved=True)
             for profile in ordered:
                 self._add_window_item(profile, True)
             for profile in sorted(self.app.clients):
@@ -502,14 +499,19 @@ class MainWindow(QMainWindow):
         item.setData(Qt.ItemDataRole.UserRole, profile)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        item.setForeground(QBrush(QColor("#f0f0f0" if profile in self.app.clients else "#777777")))
         self.cycle_windows.addItem(item)
 
     def _profile_display(self, profile: str) -> str:
         client = self.app.clients.get(profile)
-        nickname = (client.nickname if client else "").strip()
-        if not nickname or nickname.casefold() in {"eve", profile.casefold()}:
-            return profile
-        return f"{profile} ({nickname})"
+        if client is not None:
+            nickname = (client.nickname or "").strip()
+            if not nickname or nickname.casefold() in {"eve", profile.casefold()}:
+                return profile
+            return f"{profile} ({nickname})"
+        saved = self.app.config.clients.get(profile)
+        label = saved.label if saved else ""
+        return f"{label} — {profile}" if label else profile
 
     def _refresh_window_labels(self):
         if self._loading_cycle:
@@ -518,6 +520,7 @@ class MainWindow(QMainWindow):
             item = self.cycle_windows.item(row)
             profile = str(item.data(Qt.ItemDataRole.UserRole))
             item.setText(self._profile_display(profile))
+            item.setForeground(QBrush(QColor("#f0f0f0" if profile in self.app.clients else "#777777")))
 
     def _move_cycle_item(self, delta: int):
         row = self.cycle_windows.currentRow()
@@ -632,6 +635,22 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(tab)
         group = QGroupBox(self._tr("Switch group"), tab)
         group_layout = QVBoxLayout(group)
+        preset_row = QHBoxLayout()
+        preset_row.addWidget(QLabel(self._tr("Preset"), group))
+        self.manual_preset_combo = QComboBox(group)
+        self.manual_preset_combo.setMinimumWidth(160)
+        self.manual_preset_combo.currentIndexChanged.connect(self._manual_preset_selected)
+        self.manual_preset_add = QPushButton(self._tr("Add preset"), group)
+        self.manual_preset_add.clicked.connect(self._manual_add_preset)
+        self.manual_preset_rename = QPushButton(self._tr("Rename"), group)
+        self.manual_preset_rename.clicked.connect(self._manual_rename_preset)
+        self.manual_preset_remove = QPushButton(self._tr("Remove preset"), group)
+        self.manual_preset_remove.clicked.connect(self._manual_remove_preset)
+        preset_row.addWidget(self.manual_preset_combo, 1)
+        preset_row.addWidget(self.manual_preset_add)
+        preset_row.addWidget(self.manual_preset_rename)
+        preset_row.addWidget(self.manual_preset_remove)
+        group_layout.addLayout(preset_row)
         group_layout.addWidget(QLabel(self._tr("Windows to switch between"), group))
         self.manual_list = QListWidget(group)
         self.manual_list.itemChanged.connect(self._manual_item_changed)
@@ -665,30 +684,104 @@ class MainWindow(QMainWindow):
         self._load_manual_settings()
 
     def _load_manual_settings(self):
-        self.manual_next.set_binding(self.app.config.next_hotkey)
-        self.manual_prev.set_binding(self.app.config.prev_hotkey)
+        presets = self.app.config.manual_presets
+        active = self.app.config.active_manual_preset
+        self._manual_preset_id = active
+        self.manual_preset_combo.blockSignals(True)
+        try:
+            self.manual_preset_combo.clear()
+            for preset in presets:
+                self.manual_preset_combo.addItem(preset.name, preset.id)
+            index = self.manual_preset_combo.findData(active)
+            if index >= 0:
+                self.manual_preset_combo.setCurrentIndex(index)
+        finally:
+            self.manual_preset_combo.blockSignals(False)
+        preset = self.app.config.manual_preset()
+        if preset is None:
+            return
+        self.manual_next.set_binding(preset.next_hotkey)
+        self.manual_prev.set_binding(preset.prev_hotkey)
+        self._manual_checked = set(preset.windows)
         self.refresh_manual_list()
+
+    def _manual_preset_selected(self, _index: int):
+        preset_id = str(self.manual_preset_combo.currentData() or "")
+        if not preset_id or preset_id == getattr(self, "_manual_preset_id", ""):
+            return
+        # Save unsaved edits of the current preset before switching.
+        self._save_manual_settings()
+        self.app.select_manual_preset(preset_id)
+        self._load_manual_settings()
+
+    def _manual_add_preset(self):
+        name, ok = QInputDialog.getText(self, self._tr("Add preset"), self._tr("Preset name"))
+        if not ok:
+            return
+        self._save_manual_settings()
+        self.app.add_manual_preset(name or "Group")
+        self._load_manual_settings()
+
+    def _manual_rename_preset(self):
+        preset = self.app.config.manual_preset()
+        if preset is None:
+            return
+        name, ok = QInputDialog.getText(
+            self, self._tr("Rename preset"), self._tr("Preset name"), text=preset.name)
+        if not ok or not name.strip():
+            return
+        self._save_manual_settings()
+        self.app.rename_manual_preset(preset.id, name)
+        self._load_manual_settings()
+
+    def _manual_remove_preset(self):
+        preset = self.app.config.manual_preset()
+        if preset is None:
+            return
+        if len(self.app.config.manual_presets) <= 1:
+            QMessageBox.information(
+                self, self._tr("Remove preset"), self._tr("At least one preset must remain."))
+            return
+        if QMessageBox.question(
+                self, self._tr("Remove preset"),
+                self._trf("Remove preset '{name}'?", name=preset.name)) != QMessageBox.StandardButton.Yes:
+            return
+        self.app.remove_manual_preset(preset.id)
+        self._load_manual_settings()
 
     def refresh_manual_list(self):
         if not hasattr(self, "manual_list"):
             return
         checked = set(getattr(self, "_manual_checked", set()))
-        checked = set(self.app._resolve_window_refs(list(checked))) | set(self.app.config.manual_windows)
+        checked = set(self.app._resolve_window_refs(list(checked), keep_unresolved=True))
         self._manual_rebuilding = True
         try:
             self.manual_list.clear()
-            clients = sorted(
-                self.app.clients.values(),
-                key=lambda client: (client.role != "main", client.label.lower(), client.profile.lower()),
-            )
-            for client in clients:
-                text = f"{client.label} — {client.nickname or client.profile} ({self._tr('Main') if client.role == 'main' else self._tr('Alt')})"
-                item = QListWidgetItem(text, self.manual_list)
-                item.setData(Qt.ItemDataRole.UserRole, client.profile)
+            running = set(self.app.clients)
+            for profile in sorted(checked | running, key=self._manual_profile_sort_key):
+                item = QListWidgetItem(self._manual_profile_text(profile), self.manual_list)
+                item.setData(Qt.ItemDataRole.UserRole, profile)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Checked if client.profile in checked else Qt.CheckState.Unchecked)
+                item.setCheckState(Qt.CheckState.Checked if profile in checked else Qt.CheckState.Unchecked)
+                item.setForeground(QBrush(QColor("#f0f0f0" if profile in running else "#777777")))
         finally:
             self._manual_rebuilding = False
+
+    def _manual_profile_sort_key(self, profile: str):
+        client = self.app.clients.get(profile)
+        saved = self.app.config.clients.get(profile)
+        role = client.role if client else (saved.role if saved else "alt")
+        label = client.label if client else (saved.label if saved else "")
+        return (role != "main", label.lower(), profile.lower())
+
+    def _manual_profile_text(self, profile: str) -> str:
+        client = self.app.clients.get(profile)
+        if client is not None:
+            return f"{client.label} — {client.nickname or client.profile} ({self._tr('Main') if client.role == 'main' else self._tr('Alt')})"
+        saved = self.app.config.clients.get(profile)
+        label = saved.label if saved else ""
+        role = self._tr("Main") if saved and saved.role == "main" else self._tr("Alt")
+        return f"{label} — {profile} ({role})" if label else f"{profile} ({role})"
 
     def _manual_item_changed(self, item: QListWidgetItem):
         if self._manual_rebuilding:
@@ -706,10 +799,12 @@ class MainWindow(QMainWindow):
                 item = self.manual_list.item(index)
                 profile = str(item.data(Qt.ItemDataRole.UserRole))
                 client = self.app.clients.get(profile)
+                saved = self.app.config.clients.get(profile)
+                role = client.role if client else (saved.role if saved else "alt")
                 if mode == "all":
                     item.setCheckState(Qt.CheckState.Checked)
                 elif mode == "alts":
-                    item.setCheckState(Qt.CheckState.Checked if client and client.role != "main" else Qt.CheckState.Unchecked)
+                    item.setCheckState(Qt.CheckState.Checked if role != "main" else Qt.CheckState.Unchecked)
                 else:
                     item.setCheckState(Qt.CheckState.Unchecked)
         finally:
@@ -726,11 +821,12 @@ class MainWindow(QMainWindow):
             for index in range(self.manual_list.count())
             if self.manual_list.item(index).checkState() == Qt.CheckState.Checked
         ]
-        self._manual_checked = set(profiles)
+        self._manual_checked = set(self.app._resolve_window_refs(profiles, keep_unresolved=True))
         self.app.apply_manual_settings(
             profiles,
             KeyBinding.from_dict(self.manual_next.binding),
             KeyBinding.from_dict(self.manual_prev.binding),
+            preset_id=getattr(self, "_manual_preset_id", None),
         )
 
     # ---------------------------------------------------------------- wall tab

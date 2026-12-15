@@ -192,6 +192,37 @@ class Cycle:
 
 
 @dataclass
+class ManualPreset:
+    id: str
+    name: str
+    windows: list[str] = field(default_factory=list)
+    next_hotkey: KeyBinding = field(default_factory=lambda: KeyBinding(0, 0, 0, ""))
+    prev_hotkey: KeyBinding = field(default_factory=lambda: KeyBinding(0, 0, 0, ""))
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any] | None, index: int = 0) -> "ManualPreset":
+        data = data or {}
+        return cls(
+            id=str(data.get("id") or f"manual{index + 1}"),
+            name=str(data.get("name") or f"Group {index + 1}"),
+            windows=[str(item) for item in (data.get("windows") or []) if item],
+            next_hotkey=KeyBinding.from_dict(
+                data.get("next_hotkey"), {"vk": 0, "scan": 0, "mods": 0, "label": ""}),
+            prev_hotkey=KeyBinding.from_dict(
+                data.get("prev_hotkey"), {"vk": 0, "scan": 0, "mods": 0, "label": ""}),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "windows": list(self.windows),
+            "next_hotkey": self.next_hotkey.to_dict(),
+            "prev_hotkey": self.prev_hotkey.to_dict(),
+        }
+
+
+@dataclass
 class Config:
     path: Path
     clients: dict[str, ClientConfig] = field(default_factory=dict)
@@ -204,6 +235,8 @@ class Config:
     manual_windows: list[str] = field(default_factory=list)
     next_hotkey: KeyBinding = field(default_factory=lambda: KeyBinding(0, 0, 0, ""))
     prev_hotkey: KeyBinding = field(default_factory=lambda: KeyBinding(0, 0, 0, ""))
+    manual_presets: list[ManualPreset] = field(default_factory=list)
+    active_manual_preset: str = ""
     window_x: int = 100
     window_y: int = 100
     window_width: int = 1080
@@ -237,6 +270,12 @@ class Config:
             manual_windows=[str(item) for item in (raw.get("manual_windows") or []) if item],
             next_hotkey=KeyBinding.from_dict(raw.get("next_hotkey"), {"vk": 0, "scan": 0, "mods": 0, "label": ""}),
             prev_hotkey=KeyBinding.from_dict(raw.get("prev_hotkey"), {"vk": 0, "scan": 0, "mods": 0, "label": ""}),
+            manual_presets=[
+                ManualPreset.from_dict(item, i)
+                for i, item in enumerate(raw.get("manual_presets") or [])
+                if isinstance(item, dict)
+            ],
+            active_manual_preset=str(raw.get("active_manual_preset") or ""),
             window_x=_int(raw.get("window_x"), 100, -10000, 10000),
             window_y=_int(raw.get("window_y"), 100, -10000, 10000),
             window_width=_int(raw.get("window_width"), 1080, 600, 5000),
@@ -265,6 +304,35 @@ class Config:
             cycle.auto_advance_ms = max(100, min(60000, int(cycle.auto_advance_ms)))
             cycle.delay_ms = max(0, min(10000, int(cycle.delay_ms)))
         self.manual_windows = list(dict.fromkeys(self.manual_windows))
+        if not self.manual_presets:
+            self.manual_presets = [ManualPreset(
+                id="manual1",
+                name="Default",
+                windows=list(self.manual_windows),
+                next_hotkey=KeyBinding.from_dict(self.next_hotkey.to_dict()),
+                prev_hotkey=KeyBinding.from_dict(self.prev_hotkey.to_dict()),
+            )]
+        seen_presets: set[str] = set()
+        for index, preset in enumerate(self.manual_presets):
+            preset.windows = list(dict.fromkeys(preset.windows))
+            base = preset.id or f"manual{index + 1}"
+            candidate = base
+            suffix = 2
+            while candidate in seen_presets:
+                candidate = f"{base}-{suffix}"
+                suffix += 1
+            preset.id = candidate
+            seen_presets.add(candidate)
+            if not preset.name.strip():
+                preset.name = f"Group {index + 1}"
+        if self.active_manual_preset not in seen_presets:
+            self.active_manual_preset = self.manual_presets[0].id
+        active = self.manual_preset()
+        if active is not None:
+            # Keep the legacy top-level fields mirrored for older tooling.
+            self.manual_windows = list(active.windows)
+            self.next_hotkey = KeyBinding.from_dict(active.next_hotkey.to_dict())
+            self.prev_hotkey = KeyBinding.from_dict(active.prev_hotkey.to_dict())
         # IDs must be stable and unique.
         seen: set[str] = set()
         for index, cycle in enumerate(self.cycles):
@@ -298,6 +366,12 @@ class Config:
                 return cycle
         return None
 
+    def manual_preset(self) -> ManualPreset | None:
+        for preset in self.manual_presets:
+            if preset.id == self.active_manual_preset:
+                return preset
+        return self.manual_presets[0] if self.manual_presets else None
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "clients": {profile: item.to_dict() for profile, item in self.clients.items()},
@@ -310,6 +384,8 @@ class Config:
             "manual_windows": list(self.manual_windows),
             "next_hotkey": self.next_hotkey.to_dict(),
             "prev_hotkey": self.prev_hotkey.to_dict(),
+            "manual_presets": [preset.to_dict() for preset in self.manual_presets],
+            "active_manual_preset": self.active_manual_preset,
             "window_x": self.window_x,
             "window_y": self.window_y,
             "window_width": self.window_width,

@@ -80,8 +80,11 @@ class ConfigTests(unittest.TestCase):
             path = Path(directory) / "config.json"
             config = Config.default(path)
             config.window_order = ["c", "a", "b"]
+            config.fast_focus = True
             config.save()
-            self.assertEqual(Config.load(path).window_order, ["c", "a", "b"])
+            loaded = Config.load(path)
+            self.assertEqual(loaded.window_order, ["c", "a", "b"])
+            self.assertTrue(loaded.fast_focus)
 
     def test_offline_stable_ref_is_not_remapped(self):
         from eve_sequencer.app import resolve_window_refs

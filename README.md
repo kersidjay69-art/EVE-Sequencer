@@ -29,6 +29,8 @@ endorsed by, or approved by CCP Games.
   **Move up / Move down**; it controls the order used by manual switching and is
   the default for newly created cycles.
 - Focus delay, cooldown, input lock, and end/abort focus behaviour.
+- Optional **Fast focus (beta)** setting with a shorter foreground-confirmation
+  timeout for quicker window switching.
 - Live DWM thumbnail wall on a selected monitor, with optional layout
   simulation for testing.
 - Saves window geometry, labels, cycles, and manual-switch selection.

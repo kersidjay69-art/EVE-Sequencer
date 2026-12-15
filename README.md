@@ -131,6 +131,8 @@ selected windows are running, manual switching is a no-op.
 
 Cycle windows behave the same way: saved windows are shown even while their
 clients are offline, in grey, and checked windows are persisted exactly.
+Starting a cycle skips offline windows and uses the running ones; it does not
+delete them from the cycle.
 
 ## Wall
 
@@ -156,7 +158,7 @@ with your own.
 python -m unittest discover -s tests
 ```
 
-Current suite: 26 tests.
+Current suite: 35 tests.
 
 ## EULA / third-party policy
 

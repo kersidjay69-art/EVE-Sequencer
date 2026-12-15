@@ -106,6 +106,11 @@ class SequencerTests(unittest.TestCase):
         self.assertTrue(self.seq.start(self.cycle))
         self.assertEqual(self.seq.windows, ["a", "b"])
 
+    def test_offline_cycle_windows_are_skipped(self):
+        self.cycle.windows = ["offline#1", "a", "b"]
+        self.assertTrue(self.seq.start(self.cycle))
+        self.assertEqual(self.seq.windows, ["a", "b"])
+
     def test_input_lock_after_cycle_finish(self):
         self.cycle.cooldown_ms = 0
         self.cycle.delay_ms = 0

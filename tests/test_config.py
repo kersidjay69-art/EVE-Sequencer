@@ -75,6 +75,31 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(loaded.manual_preset().windows, ["b", "c"])
             self.assertEqual(loaded.manual_windows, ["b", "c"])
 
+    def test_window_order_roundtrip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            config = Config.default(path)
+            config.window_order = ["c", "a", "b"]
+            config.save()
+            self.assertEqual(Config.load(path).window_order, ["c", "a", "b"])
+
+    def test_offline_stable_ref_is_not_remapped(self):
+        from eve_sequencer.app import resolve_window_refs
+
+        clients = {
+            "Second_left#95366312": object(),
+            "Second_left#15680": object(),
+        }
+        refs = ["Second_left#2124131473", "Second_left#15680"]
+        self.assertEqual(
+            resolve_window_refs(refs, clients, keep_unresolved=True),
+            refs,
+        )
+        self.assertEqual(
+            resolve_window_refs(refs, clients),
+            ["Second_left#15680"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

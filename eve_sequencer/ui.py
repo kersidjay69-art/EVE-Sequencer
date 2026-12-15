@@ -445,7 +445,6 @@ class MainWindow(QMainWindow):
         self.refresh_clients()
         if 0 <= target < self.window_table.rowCount():
             self.window_table.setCurrentCell(target, 0)
-        self.refresh_cycles()
 
     # -------------------------------------------------------------- cycles tab
 

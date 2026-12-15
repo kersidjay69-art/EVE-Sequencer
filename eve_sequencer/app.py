@@ -30,6 +30,41 @@ MANUAL_NEXT_ID = 1001
 MANUAL_PREV_ID = 1002
 
 
+def resolve_window_refs(refs: list[str], clients: dict[str, Any],
+                        keep_unresolved: bool = False) -> list[str]:
+    """Resolve saved profile references against currently running clients.
+
+    Exact stable keys (including ``profile#characterID``) win. Legacy
+    base-profile refs without a suffix may be matched fuzzily. A stable key is
+    never remapped to another character just because its own client is offline.
+    """
+    used: set[str] = set()
+    resolved_by_ref: dict[str, str] = {}
+    for ref in refs:
+        if ref in clients and ref not in used:
+            resolved_by_ref[ref] = ref
+            used.add(ref)
+    for ref in refs:
+        if ref in resolved_by_ref or "#" in ref:
+            continue
+        candidates = [
+            profile for profile in clients
+            if profile not in used and (profile == ref or profile.startswith(ref + "#"))
+        ]
+        if not candidates:
+            continue
+        chosen = candidates[0]
+        used.add(chosen)
+        resolved_by_ref[ref] = chosen
+    result: list[str] = []
+    for ref in refs:
+        if ref in resolved_by_ref:
+            result.append(resolved_by_ref[ref])
+        elif keep_unresolved:
+            result.append(ref)
+    return result
+
+
 class AppSignals(QObject):
     clients_changed = Signal()
     status_changed = Signal(object)
@@ -370,34 +405,7 @@ class EveSequencerApp(QObject):
             self.start_cycle(cycle_id)
 
     def _resolve_window_refs(self, refs: list[str], keep_unresolved: bool = False) -> list[str]:
-        available = list(self.clients)
-        used: set[str] = set()
-        resolved_by_ref: dict[str, str] = {}
-        # Exact stable keys win over ambiguous legacy base-profile entries.
-        for ref in refs:
-            if ref in self.clients and ref not in used:
-                resolved_by_ref[ref] = ref
-                used.add(ref)
-        for ref in refs:
-            if ref in resolved_by_ref:
-                continue
-            base = ref.split("#", 1)[0]
-            candidates = [
-                profile for profile in available
-                if profile not in used and (profile == base or profile.startswith(base + "#"))
-            ]
-            if not candidates:
-                continue
-            chosen = candidates[0]
-            used.add(chosen)
-            resolved_by_ref[ref] = chosen
-        result: list[str] = []
-        for ref in refs:
-            if ref in resolved_by_ref:
-                result.append(resolved_by_ref[ref])
-            elif keep_unresolved:
-                result.append(ref)
-        return result
+        return resolve_window_refs(refs, self.clients, keep_unresolved)
 
     def _migrate_window_refs(self):
         changed = False

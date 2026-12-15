@@ -88,13 +88,12 @@ class Sequencer:
         if self.state != self.IDLE:
             self._emit("ignored", "Cycle is already running", self.state)
             return False
-        windows = list(dict.fromkeys(cycle.windows))
+        windows = [
+            profile for profile in dict.fromkeys(cycle.windows)
+            if profile in self.clients
+        ]
         if not windows:
-            self._emit("error", "Cycle has no windows", self.state)
-            return False
-        missing = [profile for profile in windows if profile not in self.clients]
-        if missing:
-            self._emit("error", f"Client not running: {', '.join(missing)}", self.state)
+            self._emit("error", "Cycle has no running windows", self.state)
             return False
         if not cycle.triggers and not cycle.auto_advance:
             self._emit("error", "Cycle has no triggers", self.state)

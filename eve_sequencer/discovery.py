@@ -86,14 +86,26 @@ class Discovery:
         for pid, hwnd, title, cmdline, parsed_profile, launcher in raw:
             profile = parsed_profile or f"pid:{pid}"
             account_id, char_id = launcher
-            if counts.get(profile, 0) > 1:
+            stable_stored = [
+                stored for stored in self.config.clients
+                if stored.startswith(profile + "#")
+            ]
+            has_stable_config = bool(stable_stored)
+            if counts.get(profile, 0) > 1 or (char_id and has_stable_config):
                 suffix = char_id or str(pid)
                 key = f"{profile}#{suffix}"
                 if key in found:
                     key = f"{profile}#{suffix}-{pid}"
+            elif not char_id and len(stable_stored) == 1:
+                # Client command lines without LauncherData cannot identify a
+                # character. If there is exactly one saved stable entry for
+                # this profile, it is unambiguous.
+                key = stable_stored[0]
             else:
                 key = profile
-            item = self.config.clients.get(profile)
+            item = self.config.clients.get(key)
+            if item is None and not has_stable_config and counts.get(profile, 0) == 1:
+                item = self.config.clients.get(profile)
             role = item.role if item else "alt"
             label = item.label if item else ""
             if not label:

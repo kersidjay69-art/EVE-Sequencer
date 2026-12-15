@@ -179,7 +179,13 @@ class Sequencer:
                 self._finish_next(now)
 
     def should_suppress(self, event: win32.KeyEvent, foreground_profile: str | None) -> bool:
-        """Suppress trigger keys while switching/cooldown or during end lock."""
+        """Suppress trigger key-downs while switching/cooldown or during end lock.
+
+        Key-up events are deliberately never suppressed: swallowing a release
+        can leave a key logically held in EVE (e.g. a stuck Approach command).
+        """
+        if event.is_up:
+            return False
         now = self.clock()
         if self.lock_until and now < self.lock_until:
             # Block all keyboard input while an EVE window is foreground.
@@ -233,6 +239,8 @@ class Sequencer:
                 return
 
     def should_suppress_mouse(self, event: win32.MouseEvent, foreground_profile: str | None) -> bool:
+        if event.is_up:
+            return False
         return bool(self.lock_until and self.clock() < self.lock_until and foreground_profile is not None)
 
     def on_key(self, event: win32.KeyEvent, foreground_profile: str | None):
@@ -272,6 +280,13 @@ class Sequencer:
                     self._begin_cooldown()
                 return
 
+    def _first_alt_profile(self) -> str | None:
+        for profile in self.windows:
+            client = self.clients.get(profile)
+            if client is not None and getattr(client, "role", "alt") != "main":
+                return profile
+        return None
+
     def skip(self) -> bool:
         if self.state not in (self.WAITING, self.COOLDOWN):
             return False
@@ -297,10 +312,9 @@ class Sequencer:
         cycle = self.cycle
         if cycle:
             if cycle.focus_first_alt:
-                for profile in self.windows:
-                    if profile in self.clients:
-                        actions.append(profile)
-                        break
+                profile = self._first_alt_profile()
+                if profile:
+                    actions.append(profile)
             main = self.config.main_profile()
             if cycle.focus_main and main and main in self.clients:
                 actions.append(main)
@@ -347,10 +361,9 @@ class Sequencer:
         actions: list[str] = []
         if cycle:
             if cycle.abort_focus_first_alt:
-                for profile in self.windows:
-                    if profile in self.clients:
-                        actions.append(profile)
-                        break
+                profile = self._first_alt_profile()
+                if profile:
+                    actions.append(profile)
             main = self.config.main_profile()
             if cycle.abort_focus_main and main and main in self.clients:
                 actions.append(main)

@@ -26,8 +26,8 @@ endorsed by, or approved by CCP Games.
 - Offline windows remain visible in cycle/switch lists (grey) and keep their
   selection; running clients are shown normally.
 - A global alt order can be set in the **Windows** tab by dragging rows or with
-  **Move up / Move down**; it controls the order used by manual switching and is
-  the default for newly created cycles.
+  **Move up / Move down**; it controls manual switching and the order of cycle
+  windows. Existing cycles are migrated once and resynchronized on later order changes.
 - Focus delay, cooldown, input lock, and end/abort focus behaviour.
 - Optional **Fast focus (beta)** setting with a shorter foreground-confirmation
   timeout for quicker window switching.
@@ -45,9 +45,10 @@ endorsed by, or approved by CCP Games.
 - No automatic timer switching in this build. The timer fields remain dormant
   in config for a possible later patch, but `auto_advance` is forced off.
 
-The program observes input with low-level Windows hooks. Trigger keys can be
-briefly suppressed during a focus transition or the post-cycle input lock; this
-is local input blocking, not input injection.
+The program observes input with low-level Windows hooks. Trigger key-downs can
+be briefly suppressed during a focus transition or the post-cycle input lock;
+key-up events are never suppressed, so a command cannot stay logically held.
+This is local input blocking, not input injection.
 
 ## How it works
 
@@ -134,7 +135,8 @@ selected windows are running, manual switching is a no-op.
 Cycle windows behave the same way: saved windows are shown even while their
 clients are offline, in grey, and checked windows are persisted exactly.
 Starting a cycle skips offline windows and uses the running ones; it does not
-delete them from the cycle.
+delete them from the cycle. "First alt" means the first non-main window in the
+cycle order, which follows the global Windows-tab order.
 
 ## Wall
 
@@ -160,7 +162,7 @@ with your own.
 python -m unittest discover -s tests
 ```
 
-Current suite: 35 tests.
+Current suite: 37 tests.
 
 ## EULA / third-party policy
 

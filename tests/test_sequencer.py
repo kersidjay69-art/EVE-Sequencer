@@ -111,6 +111,17 @@ class SequencerTests(unittest.TestCase):
         self.assertTrue(self.seq.start(self.cycle))
         self.assertEqual(self.seq.windows, ["a", "b"])
 
+    def test_first_alt_skips_main_role(self):
+        from types import SimpleNamespace
+
+        self.seq.set_clients({
+            "main": SimpleNamespace(role="main"),
+            "a": SimpleNamespace(role="alt"),
+            "b": SimpleNamespace(role="alt"),
+        })
+        self.seq.windows = ["main", "a", "b"]
+        self.assertEqual(self.seq._first_alt_profile(), "a")
+
     def test_input_lock_after_cycle_finish(self):
         self.cycle.cooldown_ms = 0
         self.cycle.delay_ms = 0
@@ -122,11 +133,17 @@ class SequencerTests(unittest.TestCase):
         self.seq.tick()
         self.assertEqual(self.seq.state, Sequencer.IDLE)
         self.assertTrue(self.seq.input_lock_active)
-        event = win32.KeyEvent(0x33, 4, 0, True, False)
-        self.assertTrue(self.seq.should_suppress(event, "main"))
+        key_down = win32.KeyEvent(0x33, 4, 0, False, False)
+        key_up = win32.KeyEvent(0x33, 4, 0, True, False)
+        self.assertTrue(self.seq.should_suppress(key_down, "main"))
+        # Release events must never be swallowed, otherwise EVE can keep a key
+        # logically held (for example an Approach command bound to A).
+        self.assertFalse(self.seq.should_suppress(key_up, "main"))
+        mouse_up = win32.MouseEvent(1, True, False, 0)
+        self.assertFalse(self.seq.should_suppress_mouse(mouse_up, "main"))
         self.now = 2.1
         self.assertFalse(self.seq.input_lock_active)
-        self.assertFalse(self.seq.should_suppress(event, "main"))
+        self.assertFalse(self.seq.should_suppress(key_down, "main"))
 
     def test_any_key_trigger(self):
         self.cycle.triggers = [KeyBinding(0, 0, 0, "Any key", True)]

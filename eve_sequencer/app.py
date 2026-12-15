@@ -245,6 +245,17 @@ class EveSequencerApp(QObject):
         return sorted(profiles, key=lambda profile: (
             order.get(profile, len(order) + 1), profile.lower()))
 
+    def sync_cycles_to_window_order(self):
+        if not self.config.window_order:
+            return
+        order = {profile: index for index, profile in enumerate(self.config.window_order)}
+        key = lambda profile: (order.get(profile, len(order)), profile.lower())
+        for cycle in self.config.cycles:
+            cycle.windows.sort(key=key)
+        for preset in self.config.manual_presets:
+            preset.windows.sort(key=key)
+        self.config.save()
+
     def set_client_role(self, profile: str, role: str):
         if profile not in self.config.clients:
             return
@@ -345,6 +356,9 @@ class EveSequencerApp(QObject):
             if direction:
                 if event.is_up:
                     self._events.put(("manual_switch", direction))
+                    # Let the release through: suppressing a mouse-up can
+                    # leave a button logically held in the game.
+                    return False
                 return True
         foreground = event.foreground or win32.get_foreground_window()
         profile = next((p for p, c in self.clients.items() if c.hwnd == foreground), None)

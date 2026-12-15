@@ -86,6 +86,18 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(loaded.window_order, ["c", "a", "b"])
             self.assertTrue(loaded.fast_focus)
 
+    def test_cycle_order_migrates_to_window_order_once(self):
+        config = Config.default(Path("x.json"))
+        config.cycles.append(Cycle(
+            id="c1", name="c1", start_hotkey=KeyBinding(0, 0, 0, ""),
+            windows=["b", "a"], triggers=[],
+        ))
+        config.window_order = ["a", "b"]
+        config.order_migration_version = 0
+        config.normalize()
+        self.assertEqual(config.cycles[0].windows, ["a", "b"])
+        self.assertEqual(config.order_migration_version, 1)
+
     def test_offline_stable_ref_is_not_remapped(self):
         from eve_sequencer.app import resolve_window_refs
 

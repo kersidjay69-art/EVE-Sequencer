@@ -243,6 +243,7 @@ class Config:
     window_width: int = 1080
     window_height: int = 780
     window_order: list[str] = field(default_factory=list)
+    order_migration_version: int = 0
 
     @classmethod
     def default(cls, path: Path) -> "Config":
@@ -284,8 +285,15 @@ class Config:
             window_width=_int(raw.get("window_width"), 1080, 600, 5000),
             window_height=_int(raw.get("window_height"), 780, 400, 5000),
             window_order=[str(item) for item in (raw.get("window_order") or []) if item],
+            order_migration_version=_int(raw.get("order_migration_version"), 0, 0, 100),
         )
+        migration_version = config.order_migration_version
         config.normalize()
+        if config.order_migration_version != migration_version:
+            try:
+                config.save()
+            except OSError:
+                log.exception("Could not persist window-order migration")
         return config
 
     def normalize(self):
@@ -309,6 +317,13 @@ class Config:
             cycle.delay_ms = max(0, min(10000, int(cycle.delay_ms)))
         self.manual_windows = list(dict.fromkeys(self.manual_windows))
         self.window_order = list(dict.fromkeys(self.window_order))
+        if self.order_migration_version < 1:
+            if self.window_order:
+                order = {profile: index for index, profile in enumerate(self.window_order)}
+                for cycle in self.cycles:
+                    cycle.windows.sort(key=lambda profile: (
+                        order.get(profile, len(order)), profile.lower()))
+            self.order_migration_version = 1
         if not self.manual_presets:
             self.manual_presets = [ManualPreset(
                 id="manual1",
@@ -397,6 +412,7 @@ class Config:
             "window_width": self.window_width,
             "window_height": self.window_height,
             "window_order": list(self.window_order),
+            "order_migration_version": self.order_migration_version,
         }
 
     def save(self) -> None:

@@ -441,7 +441,7 @@ class MainWindow(QMainWindow):
                 new_order.append(stored)
         new_order.extend(profile for profile in visible if profile not in new_order)
         self.app.config.window_order = list(dict.fromkeys(new_order))
-        self.app.config.save()
+        self.app.sync_cycles_to_window_order()
         self.refresh_clients()
         if 0 <= target < self.window_table.rowCount():
             self.window_table.setCurrentCell(target, 0)

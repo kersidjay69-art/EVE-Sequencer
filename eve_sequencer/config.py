@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import tempfile
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -29,6 +31,30 @@ def _int(value: Any, default: int, minimum: int | None = None, maximum: int | No
     return result
 
 
+def _str_list(value: Any) -> list[str]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [str(item) for item in value if item]
+
+
+def _backup_broken_config(path: Path) -> Path | None:
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    candidate = path.with_name(f"{path.stem}.broken-{stamp}{path.suffix}")
+    suffix = 2
+    while candidate.exists():
+        candidate = path.with_name(f"{path.stem}.broken-{stamp}-{suffix}{path.suffix}")
+        suffix += 1
+    try:
+        path.replace(candidate)
+        return candidate
+    except OSError:
+        try:
+            shutil.copy2(path, candidate)
+            return candidate
+        except OSError:
+            return None
+
+
 @dataclass
 class KeyBinding:
     vk: int
@@ -42,7 +68,7 @@ class KeyBinding:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None, default: dict[str, Any] | None = None) -> "KeyBinding":
-        data = data or default or {}
+        data = data if isinstance(data, dict) else (default if isinstance(default, dict) else {})
         vk = _int(data.get("vk"), 0, 0, 255)
         scan = _int(data.get("scan"), 0, 0, 255)
         mods = _int(data.get("mods"), 0, 0, 15)
@@ -74,7 +100,7 @@ class ClientConfig:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "ClientConfig":
-        data = data or {}
+        data = data if isinstance(data, dict) else {}
         role = "main" if str(data.get("role", "alt")).lower() == "main" else "alt"
         return cls(role=role, label=str(data.get("label", "")))
 
@@ -95,7 +121,7 @@ class WallConfig:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "WallConfig":
-        data = data or {}
+        data = data if isinstance(data, dict) else {}
         return cls(
             enabled=bool(data.get("enabled", False)),
             monitor=_int(data.get("monitor"), 3, 1, 16),
@@ -133,8 +159,6 @@ class Cycle:
     cooldown_ms: int = 0
     delay_ms: int = 150
     input_lock_ms: int = 2000
-    auto_advance: bool = False
-    auto_advance_ms: int = 2000
     focus_first_alt: bool = True
     focus_main: bool = True
     abort_focus_first_alt: bool = False
@@ -142,14 +166,14 @@ class Cycle:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], index: int = 0) -> "Cycle":
-        data = data or {}
-        end = data.get("end") or {}
-        abort = data.get("on_abort") or {}
+        data = data if isinstance(data, dict) else {}
+        end = data.get("end") if isinstance(data.get("end"), dict) else {}
+        abort = data.get("on_abort") if isinstance(data.get("on_abort"), dict) else {}
         cycle_id = str(data.get("id") or f"cycle{index + 1}")
         name = str(data.get("name") or cycle_id)
         start = KeyBinding.from_dict(data.get("start_hotkey"))
         triggers = [KeyBinding.from_dict(item) for item in (data.get("triggers") or []) if isinstance(item, dict)]
-        windows = [str(item) for item in (data.get("windows") or []) if item]
+        windows = _str_list(data.get("windows"))
         return cls(
             id=cycle_id,
             name=name,
@@ -158,8 +182,6 @@ class Cycle:
             triggers=triggers,
             cooldown_ms=_int(data.get("cooldown_ms"), 0, 0, 10000),
             input_lock_ms=_int(data.get("input_lock_ms"), 2000, 0, 30000),
-            auto_advance=bool(data.get("auto_advance", False)),
-            auto_advance_ms=_int(data.get("auto_advance_ms"), 2000, 100, 60000),
             delay_ms=_int(end.get("delay_ms"), _int(data.get("delay_ms"), 150), 0, 10000),
             focus_first_alt=bool(end.get("focus_first_alt", True)),
             focus_main=bool(end.get("focus_main", True)),
@@ -176,8 +198,6 @@ class Cycle:
             "triggers": [item.to_dict() for item in self.triggers],
             "cooldown_ms": self.cooldown_ms,
             "input_lock_ms": self.input_lock_ms,
-            "auto_advance": self.auto_advance,
-            "auto_advance_ms": self.auto_advance_ms,
             "end": {
                 "focus_first_alt": self.focus_first_alt,
                 "focus_main": self.focus_main,
@@ -201,11 +221,11 @@ class ManualPreset:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None, index: int = 0) -> "ManualPreset":
-        data = data or {}
+        data = data if isinstance(data, dict) else {}
         return cls(
             id=str(data.get("id") or f"manual{index + 1}"),
             name=str(data.get("name") or f"Group {index + 1}"),
-            windows=[str(item) for item in (data.get("windows") or []) if item],
+            windows=_str_list(data.get("windows")),
             next_hotkey=KeyBinding.from_dict(
                 data.get("next_hotkey"), {"vk": 0, "scan": 0, "mods": 0, "label": ""}),
             prev_hotkey=KeyBinding.from_dict(
@@ -259,25 +279,35 @@ class Config:
             return config
         try:
             raw = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as ex:
-            log.error("Could not read %s: %s; using defaults", path, ex)
+        except (OSError, ValueError, RecursionError, TypeError) as ex:
+            backup = _backup_broken_config(path)
+            log.error("Could not read %s: %s; using defaults%s", path, ex,
+                      f" (broken copy: {backup})" if backup else "")
             return cls.default(path)
+        if not isinstance(raw, dict):
+            backup = _backup_broken_config(path)
+            log.error("Invalid config root in %s; using defaults%s", path,
+                      f" (broken copy: {backup})" if backup else "")
+            return cls.default(path)
+        clients_raw = raw.get("clients") if isinstance(raw.get("clients"), dict) else {}
+        cycles_raw = raw.get("cycles") if isinstance(raw.get("cycles"), list) else []
+        presets_raw = raw.get("manual_presets") if isinstance(raw.get("manual_presets"), list) else []
         config = cls(
             path=path,
-            clients={str(k): ClientConfig.from_dict(v) for k, v in (raw.get("clients") or {}).items() if isinstance(v, dict)},
+            clients={str(k): ClientConfig.from_dict(v) for k, v in clients_raw.items() if isinstance(v, dict)},
             stop_key=KeyBinding.from_dict(raw.get("stop_key"), DEFAULT_STOP_KEY),
             idle_timeout_sec=_int(raw.get("idle_timeout_sec"), 10, 0, 300),
             start_minimized=bool(raw.get("start_minimized", False)),
             fast_focus=bool(raw.get("fast_focus", False)),
             language=str(raw.get("language", "en")),
             wall=WallConfig.from_dict(raw.get("wall")),
-            cycles=[Cycle.from_dict(item, i) for i, item in enumerate(raw.get("cycles") or []) if isinstance(item, dict)],
-            manual_windows=[str(item) for item in (raw.get("manual_windows") or []) if item],
+            cycles=[Cycle.from_dict(item, i) for i, item in enumerate(cycles_raw) if isinstance(item, dict)],
+            manual_windows=_str_list(raw.get("manual_windows")),
             next_hotkey=KeyBinding.from_dict(raw.get("next_hotkey"), {"vk": 0, "scan": 0, "mods": 0, "label": ""}),
             prev_hotkey=KeyBinding.from_dict(raw.get("prev_hotkey"), {"vk": 0, "scan": 0, "mods": 0, "label": ""}),
             manual_presets=[
                 ManualPreset.from_dict(item, i)
-                for i, item in enumerate(raw.get("manual_presets") or [])
+                for i, item in enumerate(presets_raw)
                 if isinstance(item, dict)
             ],
             active_manual_preset=str(raw.get("active_manual_preset") or ""),
@@ -286,7 +316,7 @@ class Config:
             window_y=_int(raw.get("window_y"), 100, -10000, 10000),
             window_width=_int(raw.get("window_width"), 1080, 600, 5000),
             window_height=_int(raw.get("window_height"), 780, 400, 5000),
-            window_order=[str(item) for item in (raw.get("window_order") or []) if item],
+            window_order=_str_list(raw.get("window_order")),
             order_migration_version=_int(raw.get("order_migration_version"), 0, 0, 100),
         )
         migration_version = config.order_migration_version
@@ -312,10 +342,6 @@ class Config:
                 trigger.click_count = max(1, min(20, int(trigger.click_count)))
             cycle.cooldown_ms = max(0, min(10000, int(cycle.cooldown_ms)))
             cycle.input_lock_ms = max(0, min(30000, int(cycle.input_lock_ms)))
-            # Timer switching is intentionally disabled in this build. Keep the
-            # fields for a future patch, but never let a saved config re-enable it.
-            cycle.auto_advance = False
-            cycle.auto_advance_ms = max(100, min(60000, int(cycle.auto_advance_ms)))
             cycle.delay_ms = max(0, min(10000, int(cycle.delay_ms)))
         self.manual_windows = list(dict.fromkeys(self.manual_windows))
         self.manual_switch_delay_ms = max(0, min(5000, int(self.manual_switch_delay_ms)))

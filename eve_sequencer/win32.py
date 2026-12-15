@@ -37,14 +37,12 @@ SW_SHOWNOACTIVATE = 4
 SW_RESTORE = 9
 
 WS_POPUP = 0x80000000
-WS_VISIBLE = 0x10000000
 WS_EX_TOPMOST = 0x00000008
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_TRANSPARENT = 0x00000020
 WS_EX_LAYERED = 0x00080000
 WS_EX_NOACTIVATE = 0x08000000
 LWA_COLORKEY = 0x00000001
-LWA_ALPHA = 0x00000002
 HTCLIENT = 1
 HTTRANSPARENT = -1
 
@@ -76,7 +74,6 @@ WM_XBUTTONDOWN = 0x020B
 WM_XBUTTONUP = 0x020C
 WM_ERASEBKGND = 0x0014
 WM_NCHITTEST = 0x0084
-WM_MOUSEACTIVATE = 0x0021
 
 WH_KEYBOARD_LL = 13
 WH_MOUSE_LL = 14
@@ -291,19 +288,6 @@ def get_window_title(hwnd: int) -> str:
     return buf.value
 
 
-def get_class_name(hwnd: int) -> str:
-    buf = ctypes.create_unicode_buffer(128)
-    user32.GetClassNameW(HWND(hwnd), buf, len(buf))
-    return buf.value
-
-
-def get_window_rect(hwnd: int) -> tuple[int, int, int, int]:
-    r = RECT()
-    if not user32.GetWindowRect(HWND(hwnd), ctypes.byref(r)):
-        return (0, 0, 0, 0)
-    return (r.left, r.top, r.right, r.bottom)
-
-
 def get_client_rect(hwnd: int) -> tuple[int, int, int, int]:
     r = RECT()
     if not user32.GetClientRect(HWND(hwnd), ctypes.byref(r)):
@@ -315,21 +299,12 @@ def is_window(hwnd: int) -> bool:
     return bool(hwnd) and bool(user32.IsWindow(HWND(hwnd)))
 
 
-def is_window_visible(hwnd: int) -> bool:
-    return is_window(hwnd) and bool(user32.IsWindowVisible(HWND(hwnd)))
-
-
 def is_iconic(hwnd: int) -> bool:
     return is_window(hwnd) and bool(user32.IsIconic(HWND(hwnd)))
 
 
 def get_foreground_window() -> int:
     return int(user32.GetForegroundWindow() or 0)
-
-
-def find_client_window(pid: int) -> int:
-    """Find the visible top-level ``trinityWindow`` owned by ``pid``."""
-    return find_client_windows().get(pid, 0)
 
 
 def find_client_windows() -> dict[int, int]:
@@ -352,17 +327,6 @@ def find_client_windows() -> dict[int, int]:
     user32.EnumWindows(WNDENUMPROC(callback), 0)
     return result
 
-
-
-def enum_windows() -> list[int]:
-    result: list[int] = []
-
-    def callback(hwnd, _lparam):
-        result.append(int(hwnd))
-        return True
-
-    user32.EnumWindows(WNDENUMPROC(callback), 0)
-    return result
 
 
 def focus_window(hwnd: int, fast: bool = False) -> bool:
@@ -628,9 +592,8 @@ class MouseHook:
             user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
         if self._thread:
             self._thread.join(timeout=2)
-        if self._hook:
-            user32.UnhookWindowsHookEx(self._hook)
-            self._hook = HHOOK()
+        # The hook thread owns the hook handle and unhooks it in its finally
+        # block. Unhooking here as well could target a recycled handle.
 
 
 class KeyboardHook:
@@ -701,9 +664,8 @@ class KeyboardHook:
             user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
         if self._thread:
             self._thread.join(timeout=2)
-        if self._hook:
-            user32.UnhookWindowsHookEx(self._hook)
-            self._hook = HHOOK()
+        # The hook thread owns the hook handle and unhooks it in its finally
+        # block. Unhooking here as well could target a recycled handle.
 
 
 def register_class(instance, class_name: str, wnd_proc: WNDPROC, cursor=None) -> bool:
@@ -767,15 +729,6 @@ def fill_rect(hdc, rect: RECT, color: int):
     if brush:
         user32.FillRect(hdc, ctypes.byref(rect), brush)
         gdi32.DeleteObject(brush)
-
-
-def frame_rect(hdc, rect: RECT, color: int, width: int = 2):
-    for offset in range(max(1, width)):
-        brush = gdi32.CreateSolidBrush(color)
-        if brush:
-            r = RECT(rect.left + offset, rect.top + offset, rect.right - offset, rect.bottom - offset)
-            user32.FrameRect(hdc, ctypes.byref(r), brush)
-            gdi32.DeleteObject(brush)
 
 
 def draw_text(hdc, text: str, rect: RECT, color: int, font_size: int = 18,

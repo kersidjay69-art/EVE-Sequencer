@@ -329,7 +329,6 @@ class WallThread:
             self._cells = []
             for client, (left, top, right, bottom) in zip(state.clients, rects):
                 cell_rect = (left, top, right, bottom)
-                active = state.on_screen == client.profile
                 valid = bool(client.hwnd) and win32.is_window(client.hwnd) and not client.iconic
                 if valid:
                     self._ensure_thumbnail(client, cell_rect)

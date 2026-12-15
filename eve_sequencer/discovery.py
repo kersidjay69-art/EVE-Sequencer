@@ -50,10 +50,6 @@ class Client:
     account_id: str | None = None
     char_id: str | None = None
 
-    @property
-    def is_main(self) -> bool:
-        return self.role == "main"
-
 
 class Discovery:
     def __init__(self, config: Config):
@@ -74,16 +70,16 @@ class Discovery:
                 except (psutil.Error, OSError):
                     cmdline = None
                 raw.append((
-                    pid, hwnd, win32.get_window_title(hwnd), cmdline,
+                    pid, hwnd, win32.get_window_title(hwnd),
                     parse_profile(cmdline), parse_launcher_data(cmdline),
                 ))
             except (psutil.Error, OSError):
                 continue
         counts: dict[str, int] = {}
         for item in raw:
-            profile = item[4] or f"pid:{item[0]}"
+            profile = item[3] or f"pid:{item[0]}"
             counts[profile] = counts.get(profile, 0) + 1
-        for pid, hwnd, title, cmdline, parsed_profile, launcher in raw:
+        for pid, hwnd, title, parsed_profile, launcher in raw:
             profile = parsed_profile or f"pid:{pid}"
             account_id, char_id = launcher
             stable_stored = [

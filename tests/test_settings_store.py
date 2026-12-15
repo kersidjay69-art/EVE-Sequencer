@@ -61,6 +61,10 @@ class SettingsStoreTests(unittest.TestCase):
         self.assertTrue(backup.is_file())
         self.assertEqual(backup.read_bytes(), b"source-settings")
 
+    def test_rejects_invalid_character_ids(self):
+        self.assertIsNone(settings_store.fetch_character_portrait("../evil"))
+        self.assertEqual(settings_store.resolve_character_names(["²"]), {})
+
 
 if __name__ == "__main__":
     unittest.main()

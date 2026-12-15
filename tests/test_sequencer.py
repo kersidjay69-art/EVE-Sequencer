@@ -136,6 +136,9 @@ class SequencerTests(unittest.TestCase):
         key_down = win32.KeyEvent(0x33, 4, 0, False, False)
         key_up = win32.KeyEvent(0x33, 4, 0, True, False)
         self.assertTrue(self.seq.should_suppress(key_down, "main"))
+        # System shortcuts must remain usable during the post-cycle lock.
+        alt_tab = win32.KeyEvent(0x09, 15, win32.MOD_ALT, False, False)
+        self.assertFalse(self.seq.should_suppress(alt_tab, "main"))
         # Release events must never be swallowed, otherwise EVE can keep a key
         # logically held (for example an Approach command bound to A).
         self.assertFalse(self.seq.should_suppress(key_up, "main"))
@@ -151,6 +154,14 @@ class SequencerTests(unittest.TestCase):
         self.assertTrue(self.seq.start(self.cycle))
         self.seq.on_key(win32.KeyEvent(0x41, 0, 0, False, False), "a")
         self.seq.on_key(win32.KeyEvent(0x41, 0, 0, True, False), "a")
+        self.assertEqual(self.seq.current_profile, "b")
+
+    def test_trigger_releases_after_modifier(self):
+        self.cycle.triggers = [KeyBinding(0x33, 4, win32.MOD_CONTROL, "Ctrl+3")]
+        self.cycle.cooldown_ms = 0
+        self.assertTrue(self.seq.start(self.cycle))
+        self.seq.on_key(win32.KeyEvent(0x33, 4, win32.MOD_CONTROL, False, False), "a")
+        self.seq.on_key(win32.KeyEvent(0x33, 4, 0, True, False), "a")
         self.assertEqual(self.seq.current_profile, "b")
 
     def test_mouse_trigger(self):
@@ -171,29 +182,6 @@ class SequencerTests(unittest.TestCase):
             if self.seq.current_profile == "b":
                 break
         self.assertEqual(self.seq.current_profile, "b")
-
-    def test_timer_advance_without_triggers(self):
-        self.cycle.triggers = []
-        self.cycle.auto_advance = True
-        self.cycle.auto_advance_ms = 2000
-        self.cycle.cooldown_ms = 0
-        self.cycle.delay_ms = 0
-        self.cycle.focus_first_alt = False
-        self.cycle.focus_main = False
-        self.assertTrue(self.seq.start(self.cycle))
-        self.assertEqual(self.focus_calls, ["a"])
-        self.now = 2.1
-        self.seq.tick()
-        self.assertEqual(self.focus_calls, ["a", "b"])
-        self.now = 4.2
-        self.seq.tick()
-        self.seq.tick()
-        self.assertEqual(self.seq.state, Sequencer.IDLE)
-
-    def test_skip_advances(self):
-        self.assertTrue(self.seq.start(self.cycle))
-        self.assertTrue(self.seq.skip())
-        self.assertEqual(self.focus_calls, ["a", "b"])
 
 
 if __name__ == "__main__":

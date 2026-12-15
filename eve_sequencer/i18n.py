@@ -139,14 +139,11 @@ RU = {
     "Accounts": "Аккаунты",
     "Character": "Персонаж",
     "Account": "Аккаунт",
-    "Modified": "Изменён",
     "Size": "Размер",
     "Created": "Создан",
     "State": "Статус",
     "Native": "Родной",
     "New": "Новый",
-    "Note": "Заметка",
-    "Character / note": "Персонаж / заметка",
     "Profile folder": "Папка профиля",
     "Running": "Запущен",
     "Copy character...": "Копировать персонажа...",
@@ -177,28 +174,15 @@ RU = {
     "Cancel": "Отмена",
     "Backup created: {path}": "Резервная копия: {path}",
     "Settings copied to {count} file(s).": "Настройки скопированы в файлов: {count}.",
-    "Main character protection is active.": "Защита главного персонажа включена.",
-    "Main character is unknown; targets are not blocked automatically.": (
-        "Главный персонаж не определён; цели не блокируются автоматически."
-    ),
     "Select a character file first.": "Сначала выберите файл персонажа.",
     "Select an account file first.": "Сначала выберите файл аккаунта.",
-    "Set note": "Задать заметку",
     "Open folder": "Открыть папку",
-    "Export": "Экспорт",
-    "Import": "Импорт",
     "Profile backup: {path}": "Резервная копия профиля: {path}",
-    "This will overwrite the selected files. Continue?": (
-        "Выбранные файлы будут перезаписаны. Продолжить?"
-    ),
     "No valid targets selected.": "Не выбраны корректные цели.",
     "Backup failed": "Ошибка резервной копии",
     "Copy failed": "Ошибка копирования",
-    "Settings": "Настройки",
     "EVE settings": "Настройки EVE",
     "Select EVE settings folder": "Выберите папку настроек EVE",
-    "Select a file to export": "Выберите файл для экспорта",
-    "Select a settings file to import": "Выберите файл настроек для импорта",
     "Export settings file": "Экспорт файла настроек",
     "Import settings file": "Импорт файла настроек",
     "File type mismatch.": "Несовпадение типа файла.",
@@ -215,12 +199,10 @@ LOG_PREFIXES = {
     "Cycle finished": "Цикл завершён",
     "Cycle aborted: ": "Цикл прерван: ",
     "Trigger ": "Триггер ",
-    "Skipped to next client": "Пропуск на следующего клиента",
-    "Moved to previous client": "Возврат на предыдущего клиента",
     "Could not focus ": "Не удалось сфокусировать ",
     "Idle timeout": "Таймаут бездействия",
-    "Client not running: ": "Клиент не запущен: ",
-    "Cycle has no windows": "В цикле нет окон",
+    "Cycle has no running windows": "В цикле нет запущенных окон",
+    "Cycle is already running": "Цикл уже запущен",
     "Cycle has no triggers": "В цикле нет триггеров",
 }
 
@@ -256,7 +238,6 @@ def apply_translations(root: QWidget, lang: str) -> None:
             for index in range(obj.count()):
                 obj.setTabText(index, translate(lang, obj.tabText(index)))
         elif isinstance(obj, QTableWidget):
-            header = obj.horizontalHeader()
             for index in range(obj.columnCount()):
                 item = obj.horizontalHeaderItem(index)
                 if item is not None:

@@ -55,12 +55,18 @@
         "focus_main": false,
         "delay_ms": 150
       },
-      "input_lock_ms": 2000,
-      "auto_advance": false,
-      "auto_advance_ms": 2000
+      "input_lock_ms": 2000
     }
   ],
   "manual_windows": [],
+  "manual_presets": [
+    {
+      "id": "manual1",
+      "name": "Default",
+      "windows": []
+    }
+  ],
+  "active_manual_preset": "manual1",
   "manual_switch_delay_ms": 250,
   "next_hotkey": {
     "vk": 0,
@@ -77,5 +83,7 @@
   "window_x": 100,
   "window_y": 100,
   "window_width": 1080,
-  "window_height": 780
+  "window_height": 780,
+  "window_order": [],
+  "order_migration_version": 1
 }

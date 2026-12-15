@@ -44,8 +44,7 @@ endorsed by, or approved by CCP Games.
 - No input broadcasting or multiplexing.
 - No DLL injection, process memory reading, packet inspection, or client patching.
 - No game-file modification and no game-window move/resize.
-- No automatic timer switching in this build. The timer fields remain dormant
-  in config for a possible later patch, but `auto_advance` is forced off.
+- No automatic timer switching.
 
 The program observes input with low-level Windows hooks. Trigger key-downs can
 be briefly suppressed during a focus transition or the post-cycle input lock;
@@ -115,10 +114,6 @@ A cycle has a start hotkey and a list of trigger entries:
 
 Mouse 4/5 can also be assigned to the manual Next/Previous actions.
 
-Automatic timer switching is intentionally disabled. The backend fields stay in
-the config schema for a future release, but the UI does not expose them and
-loading a config forces them off.
-
 ## Manual switching
 
 Open the **Switch** tab:
@@ -166,7 +161,7 @@ with your own.
 python -m unittest discover -s tests
 ```
 
-Current suite: 37 tests.
+Current suite: 39 tests.
 
 ## EULA / third-party policy
 

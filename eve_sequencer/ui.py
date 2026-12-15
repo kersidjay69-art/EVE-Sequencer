@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 from . import win32
 from . import i18n
 from . import settings_store
-from . import AUTHOR, AUTHOR_HANDLE, GITHUB_URL, __version__
+from . import AUTHOR, AUTHOR_HANDLE, GITHUB_URL, __version__, APP_NAME
 from .config import Cycle, KeyBinding
 from .settings_store import SettingsFile
 
@@ -226,12 +226,11 @@ class MainWindow(QMainWindow):
         self._settings_portraits: dict[str, QIcon] = {}
         self._settings_placeholder = QPixmap(44, 44)
         self._settings_placeholder.fill(QColor("#242932"))
-        self._settings_notes: dict[str, str] = self._load_settings_notes()
         self._settings_account_map: dict[str, str] = settings_store.load_account_map()
         self._settings_running_chars: set[str] = set()
         self._settings_running_accounts: set[str] = set()
         self.settings_running = False
-        self.setWindowTitle("EVE Sequencer")
+        self.setWindowTitle(APP_NAME)
         self.resize(1080, 780)
 
         central = QWidget(self)
@@ -368,15 +367,14 @@ class MainWindow(QMainWindow):
                 monitor_item.setFlags(monitor_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 self.window_table.setItem(row, 2, monitor_item)
                 role = QComboBox()
-                role.addItem("Main", "main")
-                role.addItem("Alt", "alt")
+                role.addItem(self._tr("Main"), "main")
+                role.addItem(self._tr("Alt"), "alt")
                 role.setCurrentIndex(0 if client.role == "main" else 1)
                 role.currentIndexChanged.connect(lambda _index, p=client.profile, combo=role: self._role_changed(p, combo))
                 self.window_table.setCellWidget(row, 3, role)
                 label_item = QTableWidgetItem(client.label)
                 self.window_table.setItem(row, 4, label_item)
             self._refresh_window_labels()
-            i18n.apply_translations(self, self.lang)
             self._settings_update_from_clients()
             self.refresh_manual_list()
             self.log_view.ensureCursorVisible()
@@ -695,8 +693,6 @@ class MainWindow(QMainWindow):
             triggers=triggers,
             cooldown_ms=self.cycle_cooldown.value(),
             input_lock_ms=self.cycle_input_lock.value(),
-            auto_advance=False,
-            auto_advance_ms=2000,
             delay_ms=self.cycle_delay.value(),
             focus_first_alt=self.cycle_end_first.isChecked(),
             focus_main=self.cycle_end_main.isChecked(),
@@ -1006,27 +1002,6 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------- settings tab
 
-    def _settings_notes_path(self) -> Path:
-        appdata = os.environ.get("APPDATA")
-        base = Path(appdata) if appdata else Path(__file__).resolve().parent.parent
-        return base / "EVE Sequencer" / "settings_notes.json"
-
-    def _load_settings_notes(self) -> dict[str, str]:
-        try:
-            import json
-
-            data = json.loads(self._settings_notes_path().read_text(encoding="utf-8"))
-            return {str(key): str(value) for key, value in data.items()}
-        except (OSError, ValueError, TypeError):
-            return {}
-
-    def _save_settings_notes(self):
-        import json
-
-        path = self._settings_notes_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(self._settings_notes, ensure_ascii=False, indent=2), encoding="utf-8")
-
     def _build_settings_tab(self):
         tab = QWidget()
         layout = QVBoxLayout(tab)
@@ -1273,6 +1248,7 @@ class MainWindow(QMainWindow):
         self._fill_settings_tables()
 
     def _fill_settings_tables(self):
+        previous_updating = self._updating
         self._updating = True
         try:
             self.settings_char_table.setRowCount(len(self._settings_char_files))
@@ -1318,7 +1294,7 @@ class MainWindow(QMainWindow):
                 self.settings_user_table.setItem(row, 3, created_item)
                 self.settings_user_table.setItem(row, 4, self._settings_state_item(item))
         finally:
-            self._updating = False
+            self._updating = previous_updating
         if self._settings_profile:
             self.settings_status.setText(str(self._settings_profile))
 
@@ -1329,22 +1305,6 @@ class MainWindow(QMainWindow):
         if 0 <= row < len(files):
             return files[row]
         return None
-
-    def _settings_set_note(self):
-        item = self._selected_settings_file("user")
-        if item is None:
-            QMessageBox.information(self, self._tr("Accounts"), self._tr("Select an account file first."))
-            return
-        current = self._settings_notes.get(item.name, "")
-        value, ok = QInputDialog.getText(self, self._tr("Set note"), self._tr("Note"), text=current)
-        if not ok:
-            return
-        if value.strip():
-            self._settings_notes[item.name] = value.strip()
-        else:
-            self._settings_notes.pop(item.name, None)
-        self._save_settings_notes()
-        self._fill_settings_tables()
 
     def _backup_settings_profile(self):
         if not self._settings_profile:
@@ -1376,12 +1336,12 @@ class MainWindow(QMainWindow):
         dialog.setWindowTitle(self._tr("Copy settings"))
         dialog.resize(620, 480)
         layout = QVBoxLayout(dialog)
-        source_name = self._settings_names.get(source.id, source.id) if kind == "char" else self._settings_notes.get(source.name, source.id)
+        source_name = self._settings_names.get(source.id, source.id) if kind == "char" else source.id
         layout.addWidget(QLabel(f"{self._tr('Source')}: {source_name} ({source.id})", dialog))
         layout.addWidget(QLabel(self._tr("Targets"), dialog))
         target_list = QListWidget(dialog)
         for target in targets:
-            label = self._settings_names.get(target.id, target.id) if kind == "char" else self._settings_notes.get(target.name, target.id)
+            label = self._settings_names.get(target.id, target.id) if kind == "char" else target.id
             text = f"{target.id} — {label}"
             widget_item = QListWidgetItem(text, target_list)
             widget_item.setData(Qt.ItemDataRole.UserRole, str(target.path))
@@ -1421,7 +1381,7 @@ class MainWindow(QMainWindow):
         except settings_store.EveRunningError:
             QMessageBox.warning(self, self._tr("Close EVE clients"), self._tr("Close all EVE Online clients before copying settings."))
             return
-        except settings_store.SettingsError as ex:
+        except (settings_store.SettingsError, OSError) as ex:
             QMessageBox.warning(self, self._tr("Copy failed"), str(ex))
             return
         self.append_log(self._trf("Settings copied to {count} file(s).", count=len(result.targets)))
@@ -1457,7 +1417,7 @@ class MainWindow(QMainWindow):
             return
         try:
             backup = settings_store.delete_character(item, self._settings_profile, label="delete-char")
-        except settings_store.SettingsError as ex:
+        except (settings_store.SettingsError, OSError) as ex:
             QMessageBox.warning(self, self._tr("Delete failed"), str(ex))
             return
         self.append_log(self._trf("Character deleted. Backup: {path}", path=str(backup)))
@@ -1503,15 +1463,22 @@ class MainWindow(QMainWindow):
         if not match:
             QMessageBox.warning(self, self._tr("Import settings file"), self._tr("File type mismatch."))
             return
+        if path.is_symlink():
+            QMessageBox.warning(self, self._tr("Import settings file"), self._tr("File type mismatch."))
+            return
         if settings_store.eve_is_running():
             self.append_log(self._tr("EVE clients are running. The client may overwrite these files when it exits."))
+        try:
+            source_stat = path.stat()
+        except OSError as ex:
+            QMessageBox.warning(self, self._tr("Import settings file"), str(ex))
+            return
         source = SettingsFile(
             kind,
             match.group(1),
             path,
-            path.stat().st_mtime,
-            path.stat().st_size,
-            path.stat().st_ctime,
+            source_stat.st_mtime,
+            source_stat.st_ctime,
         )
         try:
             result = settings_store.copy_settings(
@@ -1521,7 +1488,7 @@ class MainWindow(QMainWindow):
                 require_game_closed=False,
                 label=f"import-{kind}",
             )
-        except settings_store.SettingsError as ex:
+        except (settings_store.SettingsError, OSError) as ex:
             QMessageBox.warning(self, self._tr("Copy failed"), str(ex))
             return
         self.append_log(self._trf("Imported into: {path}", path=str(target.path)))
@@ -1616,7 +1583,6 @@ class MainWindow(QMainWindow):
             "Safety scope:\n"
             "- does not send keyboard or mouse input to EVE;\n"
             "- does not inject code, read game memory, or modify client files/UI;\n"
-            "- automatic timer switching is disabled in this build;\n"
             "- triggers only observe input and change foreground focus.\n\n"
             "Use at your own risk and follow CCP's third-party policy. "
             "This project is not affiliated with or endorsed by CCP Games.",

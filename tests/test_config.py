@@ -47,6 +47,34 @@ class ConfigTests(unittest.TestCase):
         self.assertIn("cycles", payload)
         self.assertIn("wall", payload)
 
+    def test_malformed_config_is_backed_up(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text("{not valid json", encoding="utf-8")
+            config = Config.load(path)
+            self.assertEqual(config.cycles, [])
+            backups = list(Path(directory).glob("config.broken-*.json"))
+            self.assertEqual(len(backups), 1)
+            self.assertEqual(backups[0].read_text(encoding="utf-8"), "{not valid json")
+
+    def test_wrong_shape_values_do_not_crash_load(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            path.write_text(json.dumps({
+                "clients": [],
+                "cycles": {"bad": 1},
+                "manual_presets": "bad",
+                "stop_key": 5,
+                "manual_windows": "abc",
+                "window_order": 5,
+                "wall": "bad",
+            }), encoding="utf-8")
+            config = Config.load(path)
+            self.assertEqual(config.clients, {})
+            self.assertEqual(config.cycles, [])
+            self.assertEqual(config.manual_windows, [])
+            self.assertEqual(config.window_order, [])
+
     def test_legacy_manual_settings_become_default_preset(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config.json"

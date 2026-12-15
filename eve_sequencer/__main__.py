@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
+from . import APP_NAME
 from .app import EveSequencerApp
 from .theme import apply_dark_theme
 from .ui import MainWindow
@@ -43,8 +44,8 @@ def main(argv: list[str] | None = None) -> int:
 
     setup_logging(args.debug, base / "sequencer.log")
     app = QApplication(sys.argv)
-    app.setApplicationName("EVE Sequencer")
-    app.setOrganizationName("EVE Sequencer")
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName(APP_NAME)
     app.setQuitOnLastWindowClosed(False)
     apply_dark_theme(app)
 

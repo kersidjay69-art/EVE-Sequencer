@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtGui import QAction, QIcon
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QMenu, QStyle, QSystemTrayIcon
 
 from . import win32
@@ -83,14 +83,12 @@ class EveSequencerApp(QObject):
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._log: deque[str] = deque(maxlen=500)
         self._hotkey_cycles: dict[int, str] = {}
-        self._last_status: SequencerStatus | None = None
         self._manual_pending: list[int] = []
         self._manual_after = 0.0
         self._shutting_down = False
         self._client_signature: tuple | None = None
         self._discovery_running = False
         self._wall_visible = bool(self.config.wall.enabled) and not no_wall
-        self._no_wall = no_wall
 
         self.sequencer = Sequencer(self.config, self.focus_profile, self._on_sequencer_event)
         self.wall: WallThread | None = None
@@ -185,9 +183,6 @@ class EveSequencerApp(QObject):
         logging.getLogger("eve_sequencer").info("%s", message)
         self.signals.log_message.emit(message)
 
-    def log_history(self) -> list[str]:
-        return list(self._log)
-
     # ------------------------------------------------------------ discovery
 
     def refresh_clients(self):
@@ -277,13 +272,6 @@ class EveSequencerApp(QObject):
             self.config.save()
             self.refresh_clients()
             self._update_wall()
-
-    def _apply_config_roles(self):
-        for profile, client in self.clients.items():
-            item = self.config.clients.get(profile)
-            if item:
-                client.role = item.role  # type: ignore[misc]
-                client.label = item.label or client.label  # type: ignore[misc]
 
     # ------------------------------------------------------------ sequencing
 
@@ -698,7 +686,6 @@ class EveSequencerApp(QObject):
         self.refresh_clients()
 
     def update_status(self, status: SequencerStatus):
-        self._last_status = status
         self.signals.status_changed.emit(status)
 
     # ------------------------------------------------------------------ tray

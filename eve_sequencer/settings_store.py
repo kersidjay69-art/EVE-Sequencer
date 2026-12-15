@@ -46,16 +46,11 @@ class SettingsFile:
     id: str
     path: Path
     modified_at: float
-    size: int
     created_at: float
 
     @property
     def name(self) -> str:
         return self.path.name
-
-    @property
-    def modified_text(self) -> str:
-        return time.strftime("%Y-%m-%d %H:%M", time.localtime(self.modified_at))
 
     @property
     def created_text(self) -> str:
@@ -131,7 +126,7 @@ def list_files(profile_dir: Path) -> list[SettingsFile]:
     if not profile_dir.is_dir():
         return result
     for path in profile_dir.iterdir():
-        if not path.is_file():
+        if not path.is_file() or path.is_symlink():
             continue
         char = CHAR_RE.match(path.name)
         user = USER_RE.match(path.name)
@@ -146,7 +141,6 @@ def list_files(profile_dir: Path) -> list[SettingsFile]:
             id=(char or user).group(1),
             path=path,
             modified_at=stat.st_mtime,
-            size=stat.st_size,
             created_at=stat.st_ctime,
         ))
     return sorted(result, key=lambda item: (item.kind, item.created_at, item.id))
@@ -210,6 +204,8 @@ def save_account_map(mapping: dict[str, str]) -> None:
 def fetch_character_portrait(char_id: str, timeout: float = 8.0) -> bytes | None:
     """Return portrait bytes, using a local cache first."""
     char_id = str(char_id)
+    if not (char_id.isascii() and char_id.isdecimal()):
+        return None
     cache = portrait_cache_dir() / f"{char_id}.jpg"
     try:
         if cache.is_file():
@@ -217,7 +213,7 @@ def fetch_character_portrait(char_id: str, timeout: float = 8.0) -> bytes | None
     except OSError:
         pass
     url = f"https://images.evetech.net/characters/{char_id}/portrait?size=64"
-    request = urllib.request.Request(url, headers={"User-Agent": "EVE-Sequencer/0.1"})
+    request = urllib.request.Request(url, headers={"User-Agent": "EVE-Sequencer/1.0"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             data = response.read()
@@ -247,7 +243,7 @@ def _save_name_cache(names: dict[str, str]) -> None:
 
 def resolve_character_names(ids: Iterable[str], timeout: float = 8.0) -> dict[str, str]:
     """Resolve character IDs through the public ESI names endpoint, with cache."""
-    wanted = [str(item) for item in ids if str(item).isdigit()]
+    wanted = [str(item) for item in ids if str(item).isascii() and str(item).isdecimal()]
     if not wanted:
         return {}
     cache = _load_name_cache()
@@ -315,7 +311,20 @@ def running_clients() -> list[RunningClient]:
 
 
 def eve_is_running() -> bool:
-    return bool(running_clients())
+    """Fast name-only check used before touching settings files."""
+    for process in psutil.process_iter(["name"]):
+        try:
+            name = (process.info.get("name") or "").lower()
+            if name in {"exefile.exe", "eve-online.exe"}:
+                return True
+        except psutil.Error:
+            continue
+    return False
+
+
+def _safe_label(label: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", str(label)).strip("._")
+    return cleaned[:80] or "settings"
 
 
 def _sha256(path: Path) -> str:
@@ -360,7 +369,7 @@ def copy_settings(source: SettingsFile, targets: Iterable[Path], profile_dir: Pa
         raise SettingsError(f"Source does not exist: {source.path}")
     target_paths = _safe_targets(source, targets, profile_dir)
     stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
-    backup = backup_root() / f"{stamp}-{label}"
+    backup = backup_root() / f"{stamp}-{_safe_label(label)}"
     backup.mkdir(parents=True, exist_ok=False)
     manifest = {
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
@@ -403,7 +412,9 @@ def copy_settings(source: SettingsFile, targets: Iterable[Path], profile_dir: Pa
 def backup_profile(profile_dir: Path, label: str = "profile") -> Path:
     profile = Path(profile_dir)
     stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
-    destination = backup_root() / f"{stamp}-{label}"
+    if not profile.is_dir():
+        raise SettingsError("Profile does not exist.")
+    destination = backup_root() / f"{stamp}-{_safe_label(label)}"
     destination.mkdir(parents=True, exist_ok=False)
     for path in profile.iterdir():
         if path.is_file() and path.suffix == ".dat":
@@ -427,7 +438,7 @@ def delete_character(file: SettingsFile, profile_dir: Path, label: str = "delete
     if not path.is_file():
         raise SettingsError(f"Character file does not exist: {path}")
     stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
-    destination = backup_root() / f"{stamp}-{label}"
+    destination = backup_root() / f"{stamp}-{_safe_label(label)}"
     destination.mkdir(parents=True, exist_ok=False)
     backup_file = destination / path.name
     shutil.copy2(path, backup_file)

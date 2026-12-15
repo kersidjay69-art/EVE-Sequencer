@@ -147,34 +147,65 @@ class HotkeyButton(QPushButton):
 
 
 class ReorderTableWidget(QTableWidget):
-    """Table whose rows can be reordered by dragging."""
+    """Table whose rows can be reordered by dragging without touching Qt's
+    internal move machinery (which can remove the source row)."""
 
     rowsDropped = Signal(int, int)
 
     def __init__(self, rows: int, columns: int, parent=None):
         super().__init__(rows, columns, parent)
-        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
-        self.setDragDropOverwriteMode(False)
-        self.setDragEnabled(True)
-        self.setAcceptDrops(True)
-        self.setDropIndicatorShown(True)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self._drag_source = -1
+        self._drag_start = None
+        self._dragging = False
 
-    def dropEvent(self, event):
-        source = self.currentRow()
-        if source < 0:
-            event.ignore()
+    def mousePressEvent(self, event):
+        self._drag_source = -1
+        self._dragging = False
+        if event.button() == Qt.MouseButton.LeftButton:
+            index = self.indexAt(event.position().toPoint())
+            if index.isValid():
+                self._drag_source = index.row()
+                self._drag_start = event.position().toPoint()
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_source < 0 or self._drag_start is None:
+            super().mouseMoveEvent(event)
             return
-        point = event.position().toPoint()
-        index = self.indexAt(point)
-        target = index.row() if index.isValid() else self.rowCount() - 1
-        if 0 <= target < self.rowCount() and target != source:
-            self.rowsDropped.emit(source, target)
+        if not (event.buttons() & Qt.MouseButton.LeftButton):
+            super().mouseMoveEvent(event)
+            return
+        if not self._dragging:
+            delta = event.position().toPoint() - self._drag_start
+            if delta.manhattanLength() < QApplication.startDragDistance():
+                super().mouseMoveEvent(event)
+                return
+            self._dragging = True
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        index = self.indexAt(event.position().toPoint())
+        if index.isValid():
+            self.selectRow(index.row())
+        event.accept()
+
+    def mouseReleaseEvent(self, event):
+        if self._dragging:
+            index = self.indexAt(event.position().toPoint())
+            if index.isValid():
+                target = index.row()
+                if target != self._drag_source:
+                    self.rowsDropped.emit(self._drag_source, target)
+            self._drag_source = -1
+            self._drag_start = None
+            self._dragging = False
+            self.unsetCursor()
             event.accept()
             return
-        event.ignore()
+        self._drag_source = -1
+        self._drag_start = None
+        super().mouseReleaseEvent(event)
 
 
 class MainWindow(QMainWindow):

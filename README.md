@@ -21,7 +21,9 @@ endorsed by, or approved by CCP Games.
   - **any keyboard key**;
   - **any mouse click**, optionally requiring 2–20 clicks.
 - Manual switching between selected windows with keyboard or mouse buttons,
-  including Mouse 4 / Mouse 5.
+  including Mouse 4 / Mouse 5, with a configurable manual-switch delay.
+- Rapid manual-switch clicks are queued and applied at the configured delay
+  instead of being dropped, so windows are not skipped.
 - Multiple named switching presets, each with its own window set and hotkeys.
 - Offline windows remain visible in cycle/switch lists (grey) and keep their
   selection; running clients are shown normally.
@@ -126,7 +128,9 @@ Open the **Switch** tab:
    grey and stay selected.
 3. Assign **Next window** and **Previous window** by pressing a key or a mouse
    button over the hotkey field.
-4. Click **Save switching**.
+4. Set **Manual switch delay** if you click faster than the focus settles; clicks
+   are queued and processed with this delay.
+5. Click **Save switching**.
 
 Each preset stores its own window set and hotkeys. The selection is kept
 separately and is not rebuilt from transient checkbox state. If fewer than two

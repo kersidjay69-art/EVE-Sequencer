@@ -84,6 +84,8 @@ class EveSequencerApp(QObject):
         self._log: deque[str] = deque(maxlen=500)
         self._hotkey_cycles: dict[int, str] = {}
         self._last_status: SequencerStatus | None = None
+        self._manual_pending: list[int] = []
+        self._manual_after = 0.0
         self._shutting_down = False
         self._client_signature: tuple | None = None
         self._discovery_running = False
@@ -293,6 +295,7 @@ class EveSequencerApp(QObject):
         if self.sequencer.running:
             self.log(self._tr("A cycle is already running."))
             return
+        self._manual_pending.clear()
         self.sequencer.set_clients(self.clients)
         if self.sequencer.start(cycle):
             self._update_wall()
@@ -450,7 +453,22 @@ class EveSequencerApp(QObject):
 
     def manual_switch(self, direction: int):
         if self.sequencer.running:
+            self._manual_pending.clear()
             self.log(self._tr("Manual switching is disabled while a cycle is running."))
+            return
+        now = time.monotonic()
+        if self._manual_pending or now < self._manual_after:
+            if len(self._manual_pending) < 32:
+                self._manual_pending.append(direction)
+            self._schedule_manual_flush()
+            return
+        self._perform_manual_switch(direction)
+        self._manual_after = time.monotonic() + self.config.manual_switch_delay_ms / 1000.0
+        if self._manual_pending:
+            self._schedule_manual_flush()
+
+    def _perform_manual_switch(self, direction: int):
+        if self.sequencer.running:
             return
         preset = self.config.manual_preset()
         refs = preset.windows if preset else self.config.manual_windows
@@ -466,12 +484,35 @@ class EveSequencerApp(QObject):
             index = 0 if direction > 0 else len(profiles) - 1
         self.focus_profile(profiles[index])
 
+    def _schedule_manual_flush(self):
+        if not self._manual_pending:
+            return
+        remaining = max(0.0, self._manual_after - time.monotonic())
+        QTimer.singleShot(int(remaining * 1000) + 1, self._flush_manual)
+
+    def _flush_manual(self):
+        if self.sequencer.running:
+            self._manual_pending.clear()
+            return
+        if not self._manual_pending:
+            return
+        if time.monotonic() < self._manual_after:
+            self._schedule_manual_flush()
+            return
+        direction = self._manual_pending.pop(0)
+        self._perform_manual_switch(direction)
+        self._manual_after = time.monotonic() + self.config.manual_switch_delay_ms / 1000.0
+        if self._manual_pending:
+            self._schedule_manual_flush()
+
     def apply_manual_settings(self, windows: list[str], next_key: KeyBinding, prev_key: KeyBinding,
-                              preset_id: str | None = None):
+                              preset_id: str | None = None, delay_ms: int | None = None):
         preset = self.config.manual_preset() if preset_id is None else next(
             (item for item in self.config.manual_presets if item.id == preset_id), None)
         if preset is None:
             return
+        if delay_ms is not None:
+            self.config.manual_switch_delay_ms = max(0, min(5000, int(delay_ms)))
         preset.windows = list(dict.fromkeys(windows))
         preset.next_hotkey = next_key
         preset.prev_hotkey = prev_key

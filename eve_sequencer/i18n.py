@@ -121,6 +121,7 @@ RU = {
     "Shorter focus confirmation; can make switching faster but may be less reliable.": (
         "Короткое подтверждение фокуса; переключение может быть быстрее, но менее надёжным."
     ),
+    "Manual switch delay": "Задержка ручного переключения",
     "Manual switching settings saved.": "Настройки переключения сохранены.",
     "Manual switching is disabled while a cycle is running.": (
         "Ручное переключение отключено, пока идёт цикл."

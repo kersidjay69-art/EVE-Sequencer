@@ -61,6 +61,7 @@
     }
   ],
   "manual_windows": [],
+  "manual_switch_delay_ms": 250,
   "next_hotkey": {
     "vk": 0,
     "scan": 0,

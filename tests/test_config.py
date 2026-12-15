@@ -81,10 +81,12 @@ class ConfigTests(unittest.TestCase):
             config = Config.default(path)
             config.window_order = ["c", "a", "b"]
             config.fast_focus = True
+            config.manual_switch_delay_ms = 250
             config.save()
             loaded = Config.load(path)
             self.assertEqual(loaded.window_order, ["c", "a", "b"])
             self.assertTrue(loaded.fast_focus)
+            self.assertEqual(loaded.manual_switch_delay_ms, 250)
 
     def test_cycle_order_migrates_to_window_order_once(self):
         config = Config.default(Path("x.json"))

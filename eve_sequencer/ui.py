@@ -791,6 +791,10 @@ class MainWindow(QMainWindow):
         self.manual_prev = HotkeyButton(self._tr("Set prev hotkey"), tab, mouse_capture=True)
         form.addRow(self._tr("Next window"), self.manual_next)
         form.addRow(self._tr("Previous window"), self.manual_prev)
+        self.manual_delay = QSpinBox(tab)
+        self.manual_delay.setRange(0, 5000)
+        self.manual_delay.setSuffix(" ms")
+        form.addRow(self._tr("Manual switch delay"), self.manual_delay)
         save = QPushButton(self._tr("Save switching"), tab)
         save.clicked.connect(self._save_manual_settings)
         form.addRow("", save)
@@ -817,6 +821,7 @@ class MainWindow(QMainWindow):
             return
         self.manual_next.set_binding(preset.next_hotkey)
         self.manual_prev.set_binding(preset.prev_hotkey)
+        self.manual_delay.setValue(self.app.config.manual_switch_delay_ms)
         self._manual_checked = set(preset.windows)
         self.refresh_manual_list()
 
@@ -939,6 +944,7 @@ class MainWindow(QMainWindow):
             KeyBinding.from_dict(self.manual_next.binding),
             KeyBinding.from_dict(self.manual_prev.binding),
             preset_id=getattr(self, "_manual_preset_id", None),
+            delay_ms=self.manual_delay.value(),
         )
 
     # ---------------------------------------------------------------- wall tab

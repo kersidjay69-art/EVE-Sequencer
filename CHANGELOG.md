@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1 — 2026-12-22
+
+### Added
+
+- **Input lock after manual switch** setting in the Switch tab.
+- **Cancel cycle input lock on manual switch** option (enabled by default).
+  A manual switch now clears the remaining post-cycle lock before focusing,
+  so the first module activation is not swallowed. It can be disabled if the
+  post-cycle guard is preferred.
+
 ## 1.1.0 — 2026-12-15
 
 ### Added

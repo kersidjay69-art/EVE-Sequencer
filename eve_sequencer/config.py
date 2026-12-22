@@ -259,6 +259,8 @@ class Config:
     manual_presets: list[ManualPreset] = field(default_factory=list)
     active_manual_preset: str = ""
     manual_switch_delay_ms: int = 250
+    manual_input_lock_ms: int = 0
+    manual_cancel_input_lock: bool = True
     window_x: int = 100
     window_y: int = 100
     window_width: int = 1080
@@ -312,6 +314,8 @@ class Config:
             ],
             active_manual_preset=str(raw.get("active_manual_preset") or ""),
             manual_switch_delay_ms=_int(raw.get("manual_switch_delay_ms"), 250, 0, 5000),
+            manual_input_lock_ms=_int(raw.get("manual_input_lock_ms"), 0, 0, 30000),
+            manual_cancel_input_lock=bool(raw.get("manual_cancel_input_lock", True)),
             window_x=_int(raw.get("window_x"), 100, -10000, 10000),
             window_y=_int(raw.get("window_y"), 100, -10000, 10000),
             window_width=_int(raw.get("window_width"), 1080, 600, 5000),
@@ -345,6 +349,8 @@ class Config:
             cycle.delay_ms = max(0, min(10000, int(cycle.delay_ms)))
         self.manual_windows = list(dict.fromkeys(self.manual_windows))
         self.manual_switch_delay_ms = max(0, min(5000, int(self.manual_switch_delay_ms)))
+        self.manual_input_lock_ms = max(0, min(30000, int(self.manual_input_lock_ms)))
+        self.manual_cancel_input_lock = bool(self.manual_cancel_input_lock)
         self.window_order = list(dict.fromkeys(self.window_order))
         if self.order_migration_version < 1:
             if self.window_order:
@@ -437,6 +443,8 @@ class Config:
             "manual_presets": [preset.to_dict() for preset in self.manual_presets],
             "active_manual_preset": self.active_manual_preset,
             "manual_switch_delay_ms": self.manual_switch_delay_ms,
+            "manual_input_lock_ms": self.manual_input_lock_ms,
+            "manual_cancel_input_lock": self.manual_cancel_input_lock,
             "window_x": self.window_x,
             "window_y": self.window_y,
             "window_width": self.window_width,

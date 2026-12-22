@@ -68,6 +68,8 @@
   ],
   "active_manual_preset": "manual1",
   "manual_switch_delay_ms": 250,
+  "manual_input_lock_ms": 0,
+  "manual_cancel_input_lock": true,
   "next_hotkey": {
     "vk": 0,
     "scan": 0,

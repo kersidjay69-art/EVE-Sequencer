@@ -386,7 +386,7 @@ class EveSequencerApp(QObject):
                     self.log(self._tr("Wall click ignored while a cycle is running."))
                 else:
                     profile = str(payload).split("~sim", 1)[0]
-                    self.focus_profile(profile)
+                    self._manual_focus(profile)
             elif kind == "seq":
                 event: SequencerEvent = payload
                 self.log(event.message)
@@ -470,7 +470,15 @@ class EveSequencerApp(QObject):
             index = (profiles.index(current) + direction) % len(profiles)
         else:
             index = 0 if direction > 0 else len(profiles) - 1
-        self.focus_profile(profiles[index])
+        self._manual_focus(profiles[index])
+
+    def _manual_focus(self, profile: str) -> bool:
+        if self.config.manual_cancel_input_lock:
+            self.sequencer.clear_input_lock()
+        ok = self.focus_profile(profile)
+        if ok and self.config.manual_input_lock_ms > 0:
+            self.sequencer.arm_manual_input_lock(self.config.manual_input_lock_ms)
+        return ok
 
     def _schedule_manual_flush(self):
         if not self._manual_pending:
@@ -494,13 +502,18 @@ class EveSequencerApp(QObject):
             self._schedule_manual_flush()
 
     def apply_manual_settings(self, windows: list[str], next_key: KeyBinding, prev_key: KeyBinding,
-                              preset_id: str | None = None, delay_ms: int | None = None):
+                              preset_id: str | None = None, delay_ms: int | None = None,
+                              input_lock_ms: int | None = None, cancel_lock: bool | None = None):
         preset = self.config.manual_preset() if preset_id is None else next(
             (item for item in self.config.manual_presets if item.id == preset_id), None)
         if preset is None:
             return
         if delay_ms is not None:
             self.config.manual_switch_delay_ms = max(0, min(5000, int(delay_ms)))
+        if input_lock_ms is not None:
+            self.config.manual_input_lock_ms = max(0, min(30000, int(input_lock_ms)))
+        if cancel_lock is not None:
+            self.config.manual_cancel_input_lock = bool(cancel_lock)
         preset.windows = list(dict.fromkeys(windows))
         preset.next_hotkey = next_key
         preset.prev_hotkey = prev_key

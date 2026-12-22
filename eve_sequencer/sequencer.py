@@ -193,6 +193,14 @@ class Sequencer:
         duration = (cycle.input_lock_ms if cycle else 0) / 1000.0
         self.lock_until = self.clock() + duration if duration > 0 else 0.0
 
+    def clear_input_lock(self):
+        self.lock_until = 0.0
+
+    def arm_manual_input_lock(self, duration_ms: int):
+        duration = max(0, min(30000, int(duration_ms))) / 1000.0
+        if duration > 0:
+            self.lock_until = max(self.lock_until, self.clock() + duration)
+
     def on_mouse(self, event: win32.MouseEvent, foreground_profile: str | None):
         if event.injected:
             return

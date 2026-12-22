@@ -5,7 +5,7 @@ Focus-only window sequencer and live DWM preview wall for EVE Online multiboxing
 **Author:** Kersid Jay ([@kersidjay69-art](https://github.com/kersidjay69-art))  
 **Repository:** https://github.com/kersidjay69-art/EVE-Sequencer  
 **Changelog:** [CHANGELOG.md](CHANGELOG.md)  
-**Version:** 1.1.0  
+**Version:** 1.1.1  
 **License:** MIT
 
 EVE Sequencer is an independent desktop helper. It is not affiliated with,
@@ -127,7 +127,10 @@ Open the **Switch** tab:
    button over the hotkey field.
 4. Set **Manual switch delay** if you click faster than the focus settles; clicks
    are queued and processed with this delay.
-5. Click **Save switching**.
+5. Set **Input lock after manual switch** if a post-switch keyboard lock is
+   wanted. **Cancel cycle input lock on manual switch** clears any remaining
+   post-cycle lock when switching manually.
+6. Click **Save switching**.
 
 Each preset stores its own window set and hotkeys. The selection is kept
 separately and is not rebuilt from transient checkbox state. If fewer than two
@@ -164,7 +167,7 @@ with your own. If `config.json` is malformed, a copy is saved as
 python -m unittest discover -s tests
 ```
 
-Current suite: 39 tests.
+Current suite: 40 tests.
 
 ## EULA / third-party policy
 

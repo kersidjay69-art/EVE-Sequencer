@@ -791,6 +791,13 @@ class MainWindow(QMainWindow):
         self.manual_delay.setRange(0, 5000)
         self.manual_delay.setSuffix(" ms")
         form.addRow(self._tr("Manual switch delay"), self.manual_delay)
+        self.manual_input_lock = QSpinBox(tab)
+        self.manual_input_lock.setRange(0, 30000)
+        self.manual_input_lock.setSuffix(" ms")
+        form.addRow(self._tr("Input lock after manual switch"), self.manual_input_lock)
+        self.manual_cancel_lock = QCheckBox(
+            self._tr("Cancel cycle input lock on manual switch"), tab)
+        form.addRow("", self.manual_cancel_lock)
         save = QPushButton(self._tr("Save switching"), tab)
         save.clicked.connect(self._save_manual_settings)
         form.addRow("", save)
@@ -818,6 +825,8 @@ class MainWindow(QMainWindow):
         self.manual_next.set_binding(preset.next_hotkey)
         self.manual_prev.set_binding(preset.prev_hotkey)
         self.manual_delay.setValue(self.app.config.manual_switch_delay_ms)
+        self.manual_input_lock.setValue(self.app.config.manual_input_lock_ms)
+        self.manual_cancel_lock.setChecked(self.app.config.manual_cancel_input_lock)
         self._manual_checked = set(preset.windows)
         self.refresh_manual_list()
 
@@ -941,6 +950,8 @@ class MainWindow(QMainWindow):
             KeyBinding.from_dict(self.manual_prev.binding),
             preset_id=getattr(self, "_manual_preset_id", None),
             delay_ms=self.manual_delay.value(),
+            input_lock_ms=self.manual_input_lock.value(),
+            cancel_lock=self.manual_cancel_lock.isChecked(),
         )
 
     # ---------------------------------------------------------------- wall tab

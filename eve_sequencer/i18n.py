@@ -122,6 +122,10 @@ RU = {
         "Короткое подтверждение фокуса; переключение может быть быстрее, но менее надёжным."
     ),
     "Manual switch delay": "Задержка ручного переключения",
+    "Input lock after manual switch": "Блокировка ввода после ручного переключения",
+    "Cancel cycle input lock on manual switch": (
+        "Снимать оставшуюся блокировку цикла при ручном переключении"
+    ),
     "Manual switching settings saved.": "Настройки переключения сохранены.",
     "Manual switching is disabled while a cycle is running.": (
         "Ручное переключение отключено, пока идёт цикл."

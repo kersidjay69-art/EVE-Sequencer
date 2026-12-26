@@ -8,7 +8,6 @@
   },
   "idle_timeout_sec": 10,
   "start_minimized": false,
-  "fast_focus": false,
   "language": "en",
   "wall": {
     "enabled": false,

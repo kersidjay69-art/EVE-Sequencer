@@ -117,10 +117,6 @@ RU = {
     "Move up": "Вверх",
     "Move down": "Вниз",
     "Drag rows to change switching order": "Перетаскивай строки мышкой, чтобы менять порядок переключения",
-    "Fast focus (beta)": "Быстрый фокус (бета)",
-    "Shorter focus confirmation; can make switching faster but may be less reliable.": (
-        "Короткое подтверждение фокуса; переключение может быть быстрее, но менее надёжным."
-    ),
     "Manual switch delay": "Задержка ручного переключения",
     "Input lock after manual switch": "Блокировка ввода после ручного переключения",
     "Cancel cycle input lock on manual switch": (

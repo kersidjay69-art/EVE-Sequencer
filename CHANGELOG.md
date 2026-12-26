@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.2 — 2026-12-26
+
+### Changed
+
+- Fast focus is now **always enabled** and the "Fast focus (beta)" toggle was
+  removed from General settings. Use the existing manual-switch delay or cycle
+  focus delay/cooldown if wider timing margins are needed.
+
 ## 1.1.1 — 2026-12-22
 
 ### Added

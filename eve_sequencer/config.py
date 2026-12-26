@@ -249,7 +249,6 @@ class Config:
     stop_key: KeyBinding = field(default_factory=lambda: KeyBinding.from_dict(DEFAULT_STOP_KEY))
     idle_timeout_sec: int = 10
     start_minimized: bool = False
-    fast_focus: bool = False
     language: str = "en"
     wall: WallConfig = field(default_factory=WallConfig)
     cycles: list[Cycle] = field(default_factory=list)
@@ -300,7 +299,6 @@ class Config:
             stop_key=KeyBinding.from_dict(raw.get("stop_key"), DEFAULT_STOP_KEY),
             idle_timeout_sec=_int(raw.get("idle_timeout_sec"), 10, 0, 300),
             start_minimized=bool(raw.get("start_minimized", False)),
-            fast_focus=bool(raw.get("fast_focus", False)),
             language=str(raw.get("language", "en")),
             wall=WallConfig.from_dict(raw.get("wall")),
             cycles=[Cycle.from_dict(item, i) for i, item in enumerate(cycles_raw) if isinstance(item, dict)],
@@ -433,7 +431,6 @@ class Config:
             "stop_key": self.stop_key.to_dict(),
             "idle_timeout_sec": self.idle_timeout_sec,
             "start_minimized": self.start_minimized,
-            "fast_focus": self.fast_focus,
             "language": self.language,
             "wall": self.wall.to_dict(),
             "cycles": [cycle.to_dict() for cycle in self.cycles],

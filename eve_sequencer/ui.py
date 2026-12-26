@@ -1540,10 +1540,6 @@ class MainWindow(QMainWindow):
         form.addRow("Idle timeout (0 = off)", self.timeout)
         self.start_minimized = QCheckBox("Start minimized to tray", tab)
         form.addRow("", self.start_minimized)
-        self.fast_focus = QCheckBox(self._tr("Fast focus (beta)"), tab)
-        self.fast_focus.setToolTip(self._tr(
-            "Shorter focus confirmation; can make switching faster but may be less reliable."))
-        form.addRow("", self.fast_focus)
         save = QPushButton("Save general settings", tab)
         save.clicked.connect(self._save_general)
         form.addRow("", save)
@@ -1559,7 +1555,6 @@ class MainWindow(QMainWindow):
         self.stop_key.set_binding(self.app.config.stop_key)
         self.timeout.setValue(self.app.config.idle_timeout_sec)
         self.start_minimized.setChecked(self.app.config.start_minimized)
-        self.fast_focus.setChecked(self.app.config.fast_focus)
 
     def _language_changed(self, _index: int):
         code = str(self.language.currentData() or "en")
@@ -1570,7 +1565,6 @@ class MainWindow(QMainWindow):
             KeyBinding.from_dict(self.stop_key.binding),
             self.timeout.value(),
             self.start_minimized.isChecked(),
-            self.fast_focus.isChecked(),
         )
         self.append_log("General settings saved.")
 

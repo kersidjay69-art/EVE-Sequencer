@@ -5,7 +5,7 @@ Focus-only window sequencer and live DWM preview wall for EVE Online multiboxing
 **Author:** Kersid Jay ([@kersidjay69-art](https://github.com/kersidjay69-art))  
 **Repository:** https://github.com/kersidjay69-art/EVE-Sequencer  
 **Changelog:** [CHANGELOG.md](CHANGELOG.md)  
-**Version:** 1.1.1  
+**Version:** 1.1.2  
 **License:** MIT
 
 EVE Sequencer is an independent desktop helper. It is not affiliated with,
@@ -32,8 +32,9 @@ endorsed by, or approved by CCP Games.
   **Move up / Move down**; it controls manual switching and the order of cycle
   windows. Existing cycles are migrated once and resynchronized on later order changes.
 - Focus delay, cooldown, input lock, and end/abort focus behaviour.
-- Optional **Fast focus (beta)** setting with a shorter foreground-confirmation
-  timeout for quicker window switching.
+- Fast focus is always enabled for quicker window switching. If windows are
+  skipped on a slow machine, increase the manual-switch delay or the cycle
+  focus delay/cooldown.
 - Live DWM thumbnail wall on a selected monitor, with optional layout
   simulation for testing.
 - Saves window geometry, labels, cycles, and manual-switch selection.

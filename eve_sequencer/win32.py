@@ -329,7 +329,7 @@ def find_client_windows() -> dict[int, int]:
 
 
 
-def focus_window(hwnd: int, fast: bool = False) -> bool:
+def focus_window(hwnd: int) -> bool:
     """Bring a window to the foreground without sending input or moving it."""
     if not is_window(hwnd):
         return False
@@ -344,7 +344,7 @@ def focus_window(hwnd: int, fast: bool = False) -> bool:
     if _switch_to_this_window is not None:
         try:
             _switch_to_this_window(HWND(hwnd), True)
-            deadline = time.perf_counter() + (0.02 if fast else 0.08)
+            deadline = time.perf_counter() + 0.02
             while time.perf_counter() < deadline:
                 if get_foreground_window() == hwnd:
                     return True
@@ -377,7 +377,7 @@ def focus_window(hwnd: int, fast: bool = False) -> bool:
 
     if switched:
         return True
-    time.sleep(0.001 if fast else 0.005)
+    time.sleep(0.001)
     if get_foreground_window() == hwnd:
         return True
 
@@ -385,7 +385,7 @@ def focus_window(hwnd: int, fast: bool = False) -> bool:
     if _switch_to_this_window is not None:
         try:
             _switch_to_this_window(HWND(hwnd), True)
-            time.sleep(0.005 if fast else 0.02)
+            time.sleep(0.005)
         except Exception:
             log.debug("SwitchToThisWindow fallback failed", exc_info=True)
     return get_foreground_window() == hwnd

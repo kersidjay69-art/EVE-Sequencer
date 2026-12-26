@@ -298,17 +298,7 @@ class EveSequencerApp(QObject):
         client = self.clients.get(profile)
         if client is None:
             return False
-        ok = win32.focus_window(client.hwnd, fast=self.config.fast_focus)
-        if ok and not self.config.fast_focus:
-            # SwitchToThisWindow is asynchronous.  Do not let the next trigger
-            # arrive while the old window is still foreground.  Fast mode
-            # trusts the shorter confirmation inside focus_window().
-            deadline = time.monotonic() + 0.15
-            while time.monotonic() < deadline:
-                if win32.get_foreground_window() == client.hwnd:
-                    break
-                time.sleep(0.004)
-            ok = win32.get_foreground_window() == client.hwnd
+        ok = win32.focus_window(client.hwnd)
         if ok:
             if client.role != "main":
                 self.on_screen = profile
@@ -671,12 +661,10 @@ class EveSequencerApp(QObject):
 
     # ---------------------------------------------------------------- config
 
-    def apply_general(self, stop_key: KeyBinding, idle_timeout: int, start_minimized: bool,
-                      fast_focus: bool = False):
+    def apply_general(self, stop_key: KeyBinding, idle_timeout: int, start_minimized: bool):
         self.config.stop_key = stop_key
         self.config.idle_timeout_sec = max(0, min(300, int(idle_timeout)))
         self.config.start_minimized = bool(start_minimized)
-        self.config.fast_focus = bool(fast_focus)
         self.config.save()
 
     def save_cycle(self, cycle):

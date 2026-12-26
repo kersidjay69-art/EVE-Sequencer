@@ -108,14 +108,12 @@ class ConfigTests(unittest.TestCase):
             path = Path(directory) / "config.json"
             config = Config.default(path)
             config.window_order = ["c", "a", "b"]
-            config.fast_focus = True
             config.manual_switch_delay_ms = 250
             config.manual_input_lock_ms = 400
             config.manual_cancel_input_lock = False
             config.save()
             loaded = Config.load(path)
             self.assertEqual(loaded.window_order, ["c", "a", "b"])
-            self.assertTrue(loaded.fast_focus)
             self.assertEqual(loaded.manual_switch_delay_ms, 250)
             self.assertEqual(loaded.manual_input_lock_ms, 400)
             self.assertFalse(loaded.manual_cancel_input_lock)

@@ -1,9 +1,26 @@
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
+from eve_sequencer.app import EveSequencerApp
 from eve_sequencer.wall import Cell, WallThread
+
+
+class WallClientSelectionTests(unittest.TestCase):
+    def test_main_is_not_part_of_wall(self):
+        app = EveSequencerApp.__new__(EveSequencerApp)
+        app.clients = {
+            "main": SimpleNamespace(profile="main", hwnd=1, role="main"),
+            "alt1": SimpleNamespace(profile="alt1", hwnd=2, role="alt"),
+            "alt2": SimpleNamespace(profile="alt2", hwnd=3, role="alt"),
+        }
+        app.config = SimpleNamespace(
+            wall=SimpleNamespace(tile_order=["alt2", "alt1", "main"]),
+            window_order=[],
+        )
+        self.assertEqual([client.profile for client in app.wall_clients()], ["alt2", "alt1"])
 
 
 class WallDragTests(unittest.TestCase):

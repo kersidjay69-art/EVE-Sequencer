@@ -1,6 +1,6 @@
 """EVE Sequencer - focus sequencer and live DWM preview wall for EVE Online."""
 
-__version__ = "1.2.1"
+__version__ = "1.2.2"
 APP_NAME = "EVE Sequencer"
 AUTHOR = "Kersid Jay"
 AUTHOR_HANDLE = "@kersidjay69-art"

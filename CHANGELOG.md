@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2 — 2026-12-26
+
+### Fixed
+
+- Main client is excluded from the wall again, including its preview tile and
+  simulation. The wall shows alts only.
+
 ## 1.2.1 — 2026-12-26
 
 ### Changed

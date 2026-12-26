@@ -5,7 +5,7 @@ Focus-only window sequencer and live DWM preview wall for EVE Online multiboxing
 **Author:** Kersid Jay ([@kersidjay69-art](https://github.com/kersidjay69-art))  
 **Repository:** https://github.com/kersidjay69-art/EVE-Sequencer  
 **Changelog:** [CHANGELOG.md](CHANGELOG.md)  
-**Version:** 1.2.1  
+**Version:** 1.2.2  
 **License:** MIT
 
 EVE Sequencer is an independent desktop helper. It is not affiliated with,
@@ -71,9 +71,9 @@ shortcuts usable. This is local input blocking, not input injection.
 - Focus: `SwitchToThisWindow` / `SetWindowPos` / `SetFocus` with a short
   foreground confirmation. Beta EVE-O-Preview style mode uses
   `SetForegroundWindow` / `SetFocus` only.
-- Preview wall: DWM thumbnails of running EVE client windows. Main and alts are
-  included; the tile order is configurable and the character name is overlaid
-  on the top-left of each tile.
+- Preview wall: DWM thumbnails of running EVE alt windows. The main client is
+  not shown on the wall. The tile order is configurable and the character name
+  is overlaid on the top-left of each tile.
 - Input: `WH_KEYBOARD_LL` and `WH_MOUSE_LL` hooks. Injected events are ignored.
 - Mouse side buttons are read through `WM_XBUTTONDOWN` / `WM_XBUTTONUP`.
 
@@ -158,8 +158,8 @@ cycle order, which follows the global Windows-tab order.
 
 ## Wall
 
-The wall renders live DWM thumbnails of running EVE client windows, including
-the main and alts. It is disabled by default. The Wall tab contains a
+The wall renders live DWM thumbnails of running EVE alt windows; the main client
+is not shown. It is disabled by default. The Wall tab contains a
 name-only grid preview; drag tiles there or hold a tile on the wall for two
 seconds and drag it to change tile order. The character name is shown at the
 top-left of every tile. A simulation
@@ -185,7 +185,7 @@ with your own. If `config.json` is malformed, a copy is saved as
 python -m unittest discover -s tests
 ```
 
-Current suite: 44 tests.
+Current suite: 45 tests.
 
 ## EULA / third-party policy
 

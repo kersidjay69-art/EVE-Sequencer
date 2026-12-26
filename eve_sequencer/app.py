@@ -592,7 +592,10 @@ class EveSequencerApp(QObject):
             order.setdefault(profile, len(order))
         for profile in self.config.window_order:
             order.setdefault(profile, len(order))
-        clients = [client for client in self.clients.values() if client.hwnd]
+        clients = [
+            client for client in self.clients.values()
+            if client.hwnd and client.role != "main"
+        ]
         return sorted(clients, key=lambda client: (
             order.get(client.profile, len(order)), client.profile.lower()))
 

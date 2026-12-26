@@ -5,7 +5,7 @@ Focus-only window sequencer and live DWM preview wall for EVE Online multiboxing
 **Author:** Kersid Jay ([@kersidjay69-art](https://github.com/kersidjay69-art))  
 **Repository:** https://github.com/kersidjay69-art/EVE-Sequencer  
 **Changelog:** [CHANGELOG.md](CHANGELOG.md)  
-**Version:** 1.2.0  
+**Version:** 1.2.1  
 **License:** MIT
 
 EVE Sequencer is an independent desktop helper. It is not affiliated with,
@@ -44,7 +44,7 @@ endorsed by, or approved by CCP Games.
 - Live DWM thumbnail wall on a selected monitor, with optional layout
   simulation for testing.
 - Wall grid preview with character names and drag-to-arrange tile order. The
-  same order can be changed by dragging tiles on the wall itself.
+  same order can be changed by holding a wall tile for 2 seconds and dragging it.
 - Character name is drawn in the top-left corner of every wall tile.
 - Saves window geometry, labels, cycles, manual-switch selection, wall tile
   order, and window inclusion.
@@ -160,8 +160,9 @@ cycle order, which follows the global Windows-tab order.
 
 The wall renders live DWM thumbnails of running EVE client windows, including
 the main and alts. It is disabled by default. The Wall tab contains a
-name-only grid preview; drag tiles there or directly on the wall to change tile
-order. The character name is shown at the top-left of every tile. A simulation
+name-only grid preview; drag tiles there or hold a tile on the wall for two
+seconds and drag it to change tile order. The character name is shown at the
+top-left of every tile. A simulation
 mode can fill the layout with duplicate thumbnail tiles for testing a monitor
 layout; labels of simulated duplicates end with `*`.
 
@@ -184,7 +185,7 @@ with your own. If `config.json` is malformed, a copy is saved as
 python -m unittest discover -s tests
 ```
 
-Current suite: 43 tests.
+Current suite: 44 tests.
 
 ## EULA / third-party policy
 

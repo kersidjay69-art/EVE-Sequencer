@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.1 — 2026-12-26
+
+### Changed
+
+- Reordering tiles directly on the wall now requires holding the tile for
+  **2 seconds** before dragging. Quick clicks keep focusing the window normally.
+
 ## 1.2.0 — 2026-12-26
 
 ### Added

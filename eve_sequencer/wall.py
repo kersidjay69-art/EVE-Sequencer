@@ -14,6 +14,7 @@ import ctypes
 import logging
 import math
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable
 
@@ -28,6 +29,7 @@ SRC_W = 3440
 SRC_H = 1440
 LABEL_H = 0
 DEFAULT_GAP = 2
+WALL_DRAG_HOLD_SECONDS = 2.0
 BG = win32.rgb(10, 12, 16)
 CELL_BG = win32.rgb(20, 23, 29)
 ACTIVE = win32.rgb(70, 170, 255)
@@ -127,6 +129,7 @@ class WallThread:
         self._on_reorder = on_reorder
         self._drag_source: str | None = None
         self._drag_start: tuple[int, int] | None = None
+        self._drag_started_at = 0.0
         self._dragging = False
         self._thread: threading.Thread | None = None
         self._thread_id = 0
@@ -327,6 +330,7 @@ class WallThread:
             return
         self._drag_source = cell.profile
         self._drag_start = (x, y)
+        self._drag_started_at = time.monotonic()
         self._dragging = False
         win32.user32.SetCapture(self._hwnd)
 
@@ -334,6 +338,8 @@ class WallThread:
         if self._drag_source is None or self._drag_start is None:
             return
         if not self._dragging:
+            if time.monotonic() - self._drag_started_at < WALL_DRAG_HOLD_SECONDS:
+                return
             dx = x - self._drag_start[0]
             dy = y - self._drag_start[1]
             if dx * dx + dy * dy >= 64:
@@ -344,6 +350,7 @@ class WallThread:
         dragging = self._dragging
         self._drag_source = None
         self._drag_start = None
+        self._drag_started_at = 0.0
         self._dragging = False
         if source is None:
             return

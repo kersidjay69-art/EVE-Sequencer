@@ -50,6 +50,7 @@ class Sequencer:
         self.on_event = on_event
         self.clock = clock
         self.clients: dict[str, Any] = {}
+        self.allowed_profiles: set[str] | None = None
         self.state = self.IDLE
         self.cycle: Cycle | None = None
         self.windows: list[str] = []
@@ -79,13 +80,14 @@ class Sequencer:
     def set_clients(self, clients: dict[str, Any]):
         self.clients = clients
 
-    def start(self, cycle: Cycle) -> bool:
+    def start(self, cycle: Cycle, allowed_profiles: set[str] | None = None) -> bool:
         if self.state != self.IDLE:
             self._emit("ignored", "Cycle is already running", self.state)
             return False
         windows = [
             profile for profile in dict.fromkeys(cycle.windows)
             if profile in self.clients
+            and (allowed_profiles is None or profile in allowed_profiles)
         ]
         if not windows:
             self._emit("error", "Cycle has no running windows", self.state)
@@ -95,6 +97,7 @@ class Sequencer:
             return False
         self.cycle = cycle
         self.windows = windows
+        self.allowed_profiles = set(allowed_profiles) if allowed_profiles is not None else None
         self.index = 0
         self.pending = list(cycle.triggers)
         self.deadline = None
@@ -293,7 +296,8 @@ class Sequencer:
                 if profile:
                     actions.append(profile)
             main = self.config.main_profile()
-            if cycle.focus_main and main and main in self.clients:
+            if (cycle.focus_main and main and main in self.clients
+                    and (self.allowed_profiles is None or main in self.allowed_profiles)):
                 actions.append(main)
         self.finish_actions = actions
         self.finish_due = self.clock()
@@ -320,6 +324,7 @@ class Sequencer:
         self.state = self.IDLE
         self._emit("done", "Cycle finished", self.state)
         self.cycle = None
+        self.allowed_profiles = None
         self.windows = []
         self.index = 0
         self.pending = []
@@ -340,7 +345,8 @@ class Sequencer:
                 if profile:
                     actions.append(profile)
             main = self.config.main_profile()
-            if cycle.abort_focus_main and main and main in self.clients:
+            if (cycle.abort_focus_main and main and main in self.clients
+                    and (self.allowed_profiles is None or main in self.allowed_profiles)):
                 actions.append(main)
         for profile in actions:
             try:
@@ -350,6 +356,7 @@ class Sequencer:
         self._arm_input_lock(cycle)
         self.state = self.IDLE
         self.cycle = None
+        self.allowed_profiles = None
         self.windows = []
         self.index = 0
         self.pending = []

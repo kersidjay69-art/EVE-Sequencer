@@ -97,15 +97,20 @@ class KeyBinding:
 class ClientConfig:
     role: str = "alt"
     label: str = ""
+    included: bool = True
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "ClientConfig":
         data = data if isinstance(data, dict) else {}
         role = "main" if str(data.get("role", "alt")).lower() == "main" else "alt"
-        return cls(role=role, label=str(data.get("label", "")))
+        return cls(
+            role=role,
+            label=str(data.get("label", "")),
+            included=bool(data.get("included", True)),
+        )
 
     def to_dict(self) -> dict[str, Any]:
-        return {"role": self.role, "label": self.label}
+        return {"role": self.role, "label": self.label, "included": self.included}
 
 
 @dataclass
@@ -117,6 +122,7 @@ class WallConfig:
     on_screen_badge: bool = True
     simulation_enabled: bool = False
     simulation_count: int = 9
+    tile_order: list[str] = field(default_factory=list)
     toggle_hotkey: KeyBinding = field(default_factory=lambda: KeyBinding(0, 0, 0, ""))
 
     @classmethod
@@ -130,6 +136,7 @@ class WallConfig:
             on_screen_badge=bool(data.get("on_screen_badge", True)),
             simulation_enabled=bool(data.get("simulation_enabled", False)),
             simulation_count=_int(data.get("simulation_count"), 9, 1, 32),
+            tile_order=_str_list(data.get("tile_order")),
             toggle_hotkey=KeyBinding.from_dict(
                 data.get("toggle_hotkey"),
                 {"vk": 0, "scan": 0, "mods": 0, "label": ""},
@@ -145,6 +152,7 @@ class WallConfig:
             "on_screen_badge": self.on_screen_badge,
             "simulation_enabled": self.simulation_enabled,
             "simulation_count": self.simulation_count,
+            "tile_order": list(self.tile_order),
             "toggle_hotkey": self.toggle_hotkey.to_dict(),
         }
 
@@ -249,6 +257,7 @@ class Config:
     stop_key: KeyBinding = field(default_factory=lambda: KeyBinding.from_dict(DEFAULT_STOP_KEY))
     idle_timeout_sec: int = 10
     start_minimized: bool = False
+    preview_style_switching: bool = False
     language: str = "en"
     wall: WallConfig = field(default_factory=WallConfig)
     cycles: list[Cycle] = field(default_factory=list)
@@ -299,6 +308,7 @@ class Config:
             stop_key=KeyBinding.from_dict(raw.get("stop_key"), DEFAULT_STOP_KEY),
             idle_timeout_sec=_int(raw.get("idle_timeout_sec"), 10, 0, 300),
             start_minimized=bool(raw.get("start_minimized", False)),
+            preview_style_switching=bool(raw.get("preview_style_switching", False)),
             language=str(raw.get("language", "en")),
             wall=WallConfig.from_dict(raw.get("wall")),
             cycles=[Cycle.from_dict(item, i) for i, item in enumerate(cycles_raw) if isinstance(item, dict)],
@@ -347,6 +357,7 @@ class Config:
             cycle.delay_ms = max(0, min(10000, int(cycle.delay_ms)))
         self.manual_windows = list(dict.fromkeys(self.manual_windows))
         self.manual_switch_delay_ms = max(0, min(5000, int(self.manual_switch_delay_ms)))
+        self.wall.tile_order = list(dict.fromkeys(self.wall.tile_order))
         self.manual_input_lock_ms = max(0, min(30000, int(self.manual_input_lock_ms)))
         self.manual_cancel_input_lock = bool(self.manual_cancel_input_lock)
         self.window_order = list(dict.fromkeys(self.window_order))
@@ -431,6 +442,7 @@ class Config:
             "stop_key": self.stop_key.to_dict(),
             "idle_timeout_sec": self.idle_timeout_sec,
             "start_minimized": self.start_minimized,
+            "preview_style_switching": self.preview_style_switching,
             "language": self.language,
             "wall": self.wall.to_dict(),
             "cycles": [cycle.to_dict() for cycle in self.cycles],

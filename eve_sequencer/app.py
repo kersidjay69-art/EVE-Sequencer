@@ -80,6 +80,7 @@ class EveSequencerApp(QObject):
         self.signals = AppSignals()
         self.clients: dict[str, Client] = {}
         self.on_screen: str | None = None
+        self.active_profile: str | None = None
         self._events: queue.Queue[tuple[str, Any]] = queue.Queue()
         self._log: deque[str] = deque(maxlen=500)
         self._hotkey_cycles: dict[int, str] = {}
@@ -99,6 +100,7 @@ class EveSequencerApp(QObject):
                 labels=self.config.wall.labels,
                 badge=self.config.wall.on_screen_badge,
                 on_click=lambda profile: self._events.put(("wall_click", profile)),
+                on_reorder=lambda source, target: self._events.put(("wall_reorder", (source, target))),
             )
             self.wall.set_visible(self._wall_visible)
             if not self.wall.start():
@@ -228,6 +230,8 @@ class EveSequencerApp(QObject):
         self._migrate_window_refs()
         if self.on_screen not in clients:
             self.on_screen = None
+        if self.active_profile not in clients:
+            self.active_profile = None
         if changed:
             self.log(self._trf("Discovered {count} EVE client(s)", count=len(clients)))
         self.signals.clients_changed.emit()
@@ -273,6 +277,23 @@ class EveSequencerApp(QObject):
             self.refresh_clients()
             self._update_wall()
 
+    def client_included(self, profile: str) -> bool:
+        saved = self.config.clients.get(profile)
+        return bool(saved.included) if saved is not None else True
+
+    def included_profiles(self) -> set[str]:
+        return {profile for profile in self.clients if self.client_included(profile)}
+
+    def set_client_included(self, profile: str, included: bool):
+        saved = self.config.clients.get(profile)
+        if saved is None:
+            return
+        saved.included = bool(included)
+        self.config.save()
+        self.refresh_clients()
+        self.signals.clients_changed.emit()
+        self._update_wall()
+
     # ------------------------------------------------------------ sequencing
 
     def start_cycle(self, cycle_id: str):
@@ -285,7 +306,7 @@ class EveSequencerApp(QObject):
             return
         self._manual_pending.clear()
         self.sequencer.set_clients(self.clients)
-        if self.sequencer.start(cycle):
+        if self.sequencer.start(cycle, self.included_profiles()):
             self._update_wall()
             self.update_status(self.sequencer.status())
 
@@ -298,10 +319,13 @@ class EveSequencerApp(QObject):
         client = self.clients.get(profile)
         if client is None:
             return False
-        ok = win32.focus_window(client.hwnd)
+        if self.config.preview_style_switching:
+            ok = win32.focus_window_preview_style(client.hwnd)
+        else:
+            ok = win32.focus_window(client.hwnd)
         if ok:
-            if client.role != "main":
-                self.on_screen = profile
+            self.active_profile = profile
+            self.on_screen = profile
             self._update_wall()
             self.update_status(self.sequencer.status())
         return ok
@@ -377,6 +401,9 @@ class EveSequencerApp(QObject):
                 else:
                     profile = str(payload).split("~sim", 1)[0]
                     self._manual_focus(profile)
+            elif kind == "wall_reorder":
+                source, target = payload
+                self._reorder_wall_tiles(str(source), str(target))
             elif kind == "seq":
                 event: SequencerEvent = payload
                 self.log(event.message)
@@ -451,11 +478,14 @@ class EveSequencerApp(QObject):
         preset = self.config.manual_preset()
         refs = preset.windows if preset else self.config.manual_windows
         profiles = self.sort_by_window_order(self._resolve_window_refs(refs))
+        profiles = [profile for profile in profiles if self.client_included(profile)]
         if len(profiles) < 2:
             self.log(self._tr("Manual switching: select at least two windows."))
             return
         foreground = win32.get_foreground_window()
         current = next((profile for profile, client in self.clients.items() if client.hwnd == foreground), None)
+        if self.config.preview_style_switching and self.active_profile in profiles:
+            current = self.active_profile
         if current in profiles:
             index = (profiles.index(current) + direction) % len(profiles)
         else:
@@ -556,12 +586,46 @@ class EveSequencerApp(QObject):
 
     # ------------------------------------------------------------------ wall
 
+    def wall_clients(self) -> list[Client]:
+        order: dict[str, int] = {}
+        for profile in self.config.wall.tile_order:
+            order.setdefault(profile, len(order))
+        for profile in self.config.window_order:
+            order.setdefault(profile, len(order))
+        clients = [client for client in self.clients.values() if client.hwnd]
+        return sorted(clients, key=lambda client: (
+            order.get(client.profile, len(order)), client.profile.lower()))
+
+    def set_wall_tile_order(self, profiles: list[str]):
+        self.config.wall.tile_order = list(dict.fromkeys(
+            str(profile) for profile in profiles if profile))
+        self.config.save()
+        self._update_wall()
+
+    def _reorder_wall_tiles(self, source: str, target: str):
+        if self.sequencer.running:
+            return
+        source = source.split("~sim", 1)[0]
+        target = target.split("~sim", 1)[0]
+        if source == target:
+            return
+        profiles = [client.profile for client in self.wall_clients()]
+        if source not in profiles or target not in profiles:
+            return
+        source_index = profiles.index(source)
+        target_index = profiles.index(target)
+        profiles[source_index], profiles[target_index] = profiles[target_index], profiles[source_index]
+        existing = [profile for profile in self.config.wall.tile_order if profile not in profiles]
+        self.set_wall_tile_order(profiles + existing)
+        self.signals.clients_changed.emit()
+
     def wall_state(self) -> WallState:
-        alts = [client for client in self.alts() if client.hwnd]
+        alts = self.wall_clients()
         wall_clients = [
             WallClient(
                 profile=client.profile,
                 label=client.label,
+                name=client.nickname or client.label,
                 hwnd=client.hwnd,
                 title=client.title,
                 iconic=client.iconic,
@@ -578,6 +642,7 @@ class EveSequencerApp(QObject):
                     selected.append(WallClient(
                         profile=f"{base.profile}~sim{len(selected) + 1}",
                         label=f"{base.label}*",
+                        name=f"{base.name or base.label}*",
                         hwnd=base.hwnd,
                         title=base.title,
                         iconic=base.iconic,
@@ -661,10 +726,12 @@ class EveSequencerApp(QObject):
 
     # ---------------------------------------------------------------- config
 
-    def apply_general(self, stop_key: KeyBinding, idle_timeout: int, start_minimized: bool):
+    def apply_general(self, stop_key: KeyBinding, idle_timeout: int, start_minimized: bool,
+                      preview_style_switching: bool = False):
         self.config.stop_key = stop_key
         self.config.idle_timeout_sec = max(0, min(300, int(idle_timeout)))
         self.config.start_minimized = bool(start_minimized)
+        self.config.preview_style_switching = bool(preview_style_switching)
         self.config.save()
 
     def save_cycle(self, cycle):

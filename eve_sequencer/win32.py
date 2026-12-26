@@ -64,6 +64,7 @@ WM_KEYUP = 0x0101
 WM_SYSKEYDOWN = 0x0104
 WM_SYSKEYUP = 0x0105
 WM_HOTKEY = 0x0312
+WM_MOUSEMOVE = 0x0200
 WM_LBUTTONDOWN = 0x0201
 WM_LBUTTONUP = 0x0202
 WM_RBUTTONDOWN = 0x0204
@@ -210,7 +211,10 @@ _proto(user32.GetForegroundWindow, [], HWND)
 _proto(user32.SetForegroundWindow, [HWND], wintypes.BOOL)
 _proto(user32.BringWindowToTop, [HWND], wintypes.BOOL)
 _proto(user32.SetFocus, [HWND], HWND)
+_proto(user32.SetCapture, [HWND], HWND)
+_proto(user32.ReleaseCapture, [], wintypes.BOOL)
 _proto(user32.ShowWindow, [HWND, ctypes.c_int], wintypes.BOOL)
+_proto(user32.ShowWindowAsync, [HWND, ctypes.c_int], wintypes.BOOL)
 _proto(user32.SetWindowPos, [HWND, HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT], wintypes.BOOL)
 _proto(user32.AttachThreadInput, [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL], wintypes.BOOL)
 _proto(user32.InvalidateRect, [HWND, ctypes.POINTER(RECT), wintypes.BOOL], wintypes.BOOL)
@@ -389,6 +393,17 @@ def focus_window(hwnd: int) -> bool:
         except Exception:
             log.debug("SwitchToThisWindow fallback failed", exc_info=True)
     return get_foreground_window() == hwnd
+
+
+def focus_window_preview_style(hwnd: int) -> bool:
+    """Minimal EVE-O-Preview-style activation without foreground polling."""
+    if not is_window(hwnd):
+        return False
+    user32.SetForegroundWindow(HWND(hwnd))
+    user32.SetFocus(HWND(hwnd))
+    if is_iconic(hwnd):
+        user32.ShowWindowAsync(HWND(hwnd), SW_RESTORE)
+    return True
 
 
 @dataclass(frozen=True)

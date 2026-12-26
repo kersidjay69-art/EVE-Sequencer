@@ -19,6 +19,8 @@ RU = {
     "Monitor": "Монитор",
     "Role": "Роль",
     "Label": "Метка",
+    "Included": "Включено",
+    "Excluded from switching and cycles": "Исключено из переключения и циклов",
     "Main": "Основной",
     "Alt": "Альт",
     "Refresh": "Обновить",
@@ -89,7 +91,7 @@ RU = {
         "Клик по стене проигнорирован, пока идёт цикл."
     ),
     "Hotkey: {error}": "Хоткей: {error}",
-    "No EVE alts running": "Нет запущенных альтов EVE",
+    "No EVE clients running": "Нет запущенных клиентов EVE",
     "minimized": "свёрнуто",
     "no window": "нет окна",
     "Profiles": "Профили",
@@ -117,7 +119,14 @@ RU = {
     "Move up": "Вверх",
     "Move down": "Вниз",
     "Drag rows to change switching order": "Перетаскивай строки мышкой, чтобы менять порядок переключения",
+    "Wall preview — drag tiles to change their order": (
+        "Предпросмотр стены — перетаскивай плитки, чтобы менять их порядок"
+    ),
     "Manual switch delay": "Задержка ручного переключения",
+    "EVE-O-Preview style switching (beta)": "Переключение как в EVE-O-Preview (бета)",
+    "Uses minimal SetForegroundWindow/SetFocus activation without focus confirmation, similar to EVE-O-Preview.": (
+        "Минимальная активация через SetForegroundWindow/SetFocus без подтверждения фокуса, как в EVE-O-Preview."
+    ),
     "Input lock after manual switch": "Блокировка ввода после ручного переключения",
     "Cancel cycle input lock on manual switch": (
         "Снимать оставшуюся блокировку цикла при ручном переключении"

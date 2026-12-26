@@ -44,6 +44,7 @@ class WallClient:
     hwnd: int
     title: str = ""
     iconic: bool = False
+    name: str = ""
 
 
 @dataclass(frozen=True)
@@ -117,11 +118,16 @@ def compute_grid(count: int, width: int, height: int, gap: int = DEFAULT_GAP,
 
 class WallThread:
     def __init__(self, monitor: int, gap: int, labels: bool, badge: bool,
-                 on_click: Callable[[str], None] | None = None):
+                 on_click: Callable[[str], None] | None = None,
+                 on_reorder: Callable[[str, str], None] | None = None):
         self.monitor = monitor
         self._state = WallState(gap=gap, labels=labels, badge=badge)
         self._lock = threading.Lock()
         self._on_click = on_click
+        self._on_reorder = on_reorder
+        self._drag_source: str | None = None
+        self._drag_start: tuple[int, int] | None = None
+        self._dragging = False
         self._thread: threading.Thread | None = None
         self._thread_id = 0
         self._ready = threading.Event()
@@ -282,7 +288,17 @@ class WallThread:
             if msg == win32.WM_LBUTTONDOWN:
                 x = ctypes.c_short(lparam & 0xFFFF).value
                 y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
-                self._click(x, y)
+                self._begin_drag(x, y)
+                return 0
+            if msg == win32.WM_MOUSEMOVE:
+                x = ctypes.c_short(lparam & 0xFFFF).value
+                y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+                self._drag_move(x, y)
+                return 0
+            if msg == win32.WM_LBUTTONUP:
+                x = ctypes.c_short(lparam & 0xFFFF).value
+                y = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+                self._end_drag(x, y)
                 return 0
             if msg == win32.WM_CLOSE:
                 win32.destroy_window(hwnd)
@@ -295,6 +311,49 @@ class WallThread:
         except Exception:
             log.exception("Wall window procedure failed")
         return win32.user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    def _cell_at(self, x: int, y: int) -> Cell | None:
+        for cell in self._cells:
+            if cell.left <= x <= cell.right and cell.top <= y <= cell.bottom:
+                return cell
+        return None
+
+    def _begin_drag(self, x: int, y: int):
+        with self._lock:
+            if self._state.cycle_running:
+                return
+        cell = self._cell_at(x, y)
+        if cell is None:
+            return
+        self._drag_source = cell.profile
+        self._drag_start = (x, y)
+        self._dragging = False
+        win32.user32.SetCapture(self._hwnd)
+
+    def _drag_move(self, x: int, y: int):
+        if self._drag_source is None or self._drag_start is None:
+            return
+        if not self._dragging:
+            dx = x - self._drag_start[0]
+            dy = y - self._drag_start[1]
+            if dx * dx + dy * dy >= 64:
+                self._dragging = True
+
+    def _end_drag(self, x: int, y: int):
+        source = self._drag_source
+        dragging = self._dragging
+        self._drag_source = None
+        self._drag_start = None
+        self._dragging = False
+        if source is None:
+            return
+        win32.user32.ReleaseCapture()
+        if not dragging:
+            self._click(x, y)
+            return
+        target = self._cell_at(x, y)
+        if target is not None and target.profile != source and self._on_reorder:
+            self._on_reorder(source, target.profile)
 
     def _click(self, x: int, y: int):
         with self._lock:
@@ -318,7 +377,7 @@ class WallThread:
             if not state.clients:
                 self._prune_thumbnails(set())
                 self._cells = []
-                win32.draw_text(hdc, translate(state.language, "No EVE alts running"),
+                win32.draw_text(hdc, translate(state.language, "No EVE clients running"),
                                 win32.RECT(0, 0, width, height),
                                 DIM, font=self._font_placeholder,
                                 flags=win32.DT_CENTER | win32.DT_VCENTER | win32.DT_SINGLELINE)
@@ -375,7 +434,7 @@ class WallThread:
             for client, (left, top, right, bottom) in zip(state.clients, rects):
                 active = state.on_screen == client.profile
                 if state.labels:
-                    label = client.label or client.profile
+                    label = client.name or client.label or client.profile
                     self._overlay_text(hdc, label,
                                        win32.RECT(left + 9, top + 4, right - 9, top + 26),
                                        ACTIVE if active else TEXT, self._font_label,

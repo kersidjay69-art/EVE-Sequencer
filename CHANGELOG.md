@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.2.0 — 2026-12-26
+
+### Added
+
+- Per-window **Included** checkbox in the Windows tab (checked by default).
+  Unchecking removes the window from manual hotkey switching and cycles while
+  preserving its saved references for later re-inclusion.
+- Wall grid preview in the Wall tab with character names only, plus drag-to-
+  arrange tile order.
+- Direct drag-to-reorder on the wall itself.
+- Character name overlay in the top-left corner of each wall tile.
+- Configurable wall tile order (`wall.tile_order`).
+- Beta **EVE-O-Preview style switching** setting: minimal
+  `SetForegroundWindow` / `SetFocus` activation without focus confirmation.
+
+### Changed
+
+- The wall now shows all running EVE clients, including the main.
+- Wall labels use the character nickname rather than the custom window label.
+
 ## 1.1.2 — 2026-12-26
 
 ### Changed

@@ -29,6 +29,29 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(len(loaded.cycles), 1)
             self.assertEqual(loaded.cycles[0].triggers[0].label, "3")
 
+    def test_client_inclusion_defaults_and_roundtrip(self):
+        config = Config.default(Path("x.json"))
+        self.assertTrue(ClientConfig().included)
+        config.clients["alt"] = ClientConfig(role="alt", label="Alt", included=False)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            config.path = path
+            config.save()
+            loaded = Config.load(path)
+            self.assertFalse(loaded.clients["alt"].included)
+
+    def test_wall_tile_order_roundtrip(self):
+        config = Config.default(Path("x.json"))
+        config.wall.tile_order = ["a", "b", "a"]
+        config.normalize()
+        self.assertEqual(config.wall.tile_order, ["a", "b"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.json"
+            config.path = path
+            config.save()
+            loaded = Config.load(path)
+            self.assertEqual(loaded.wall.tile_order, ["a", "b"])
+
     def test_profile_parser(self):
         self.assertEqual(parse_profile(["exefile.exe", "/settingsprofile=testleftup"]), "testleftup")
         self.assertEqual(parse_profile(["--settingsprofile=testrightup"]), "testrightup")
@@ -111,10 +134,12 @@ class ConfigTests(unittest.TestCase):
             config.manual_switch_delay_ms = 250
             config.manual_input_lock_ms = 400
             config.manual_cancel_input_lock = False
+            config.preview_style_switching = True
             config.save()
             loaded = Config.load(path)
             self.assertEqual(loaded.window_order, ["c", "a", "b"])
             self.assertEqual(loaded.manual_switch_delay_ms, 250)
+            self.assertTrue(loaded.preview_style_switching)
             self.assertEqual(loaded.manual_input_lock_ms, 400)
             self.assertFalse(loaded.manual_cancel_input_lock)
 

@@ -170,6 +170,10 @@ class SequencerTests(unittest.TestCase):
         self.seq.clear_input_lock()
         self.assertFalse(self.seq.input_lock_active)
 
+    def test_excluded_window_is_skipped_from_cycle(self):
+        self.assertTrue(self.seq.start(self.cycle, {"a"}))
+        self.assertEqual(self.seq.windows, ["a"])
+
     def test_mouse_trigger(self):
         self.cycle.triggers = [KeyBinding(0, 0, 0, "Any mouse click", False, True, 0)]
         self.cycle.cooldown_ms = 0

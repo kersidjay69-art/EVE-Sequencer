@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal, QTimer, QSize, QRect
-from PySide6.QtGui import QBrush, QColor, QCloseEvent, QIcon, QKeyEvent, QPixmap
+from PySide6.QtGui import QBrush, QColor, QCloseEvent, QIcon, QKeyEvent, QPainter, QPixmap, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QListView,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -208,6 +209,38 @@ class ReorderTableWidget(QTableWidget):
         super().mouseReleaseEvent(event)
 
 
+class WallPreviewList(QListWidget):
+    """Text-only wall grid preview with drag reordering."""
+
+    orderChanged = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setViewMode(QListView.ViewMode.IconMode)
+        self.setFlow(QListView.Flow.LeftToRight)
+        self.setWrapping(True)
+        self.setResizeMode(QListView.ResizeMode.Adjust)
+        self.setMovement(QListView.Movement.Static)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setUniformItemSizes(True)
+        self.setIconSize(QSize(160, 90))
+        self.setGridSize(QSize(172, 102))
+        self.setSpacing(4)
+        self.setDragEnabled(True)
+        self.setAcceptDrops(True)
+        self.setDropIndicatorShown(True)
+        self.setStyleSheet(
+            "QListWidget { background: #0c0f14; border: 1px solid #2a303a; }"
+            "QListWidget::item { background: #151a22; border: 1px solid #2a303a; border-radius: 3px; }"
+        )
+
+    def dropEvent(self, event):
+        super().dropEvent(event)
+        self.orderChanged.emit()
+
+
 class MainWindow(QMainWindow):
     settings_names_ready = Signal(dict)
     settings_portraits_ready = Signal(dict)
@@ -310,14 +343,15 @@ class MainWindow(QMainWindow):
     def _build_windows_tab(self):
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        self.window_table = ReorderTableWidget(0, 5, tab)
+        self.window_table = ReorderTableWidget(0, 6, tab)
         self.window_table.rowsDropped.connect(self._move_window_to)
-        self.window_table.setHorizontalHeaderLabels(["Profile", "Nick", "Monitor", "Role", "Label"])
+        self.window_table.setHorizontalHeaderLabels(["Profile", "Nick", "Monitor", "Role", "Label", "Included"])
         self.window_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.window_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.window_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.window_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         self.window_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self.window_table.horizontalHeader().setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
         self.window_table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed)
         self.window_table.setAlternatingRowColors(True)
         self.window_table.itemChanged.connect(self._window_item_changed)
@@ -374,9 +408,20 @@ class MainWindow(QMainWindow):
                 self.window_table.setCellWidget(row, 3, role)
                 label_item = QTableWidgetItem(client.label)
                 self.window_table.setItem(row, 4, label_item)
+                included_item = QTableWidgetItem()
+                included_item.setFlags(
+                    Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable |
+                    Qt.ItemFlag.ItemIsUserCheckable
+                )
+                included_item.setCheckState(
+                    Qt.CheckState.Checked if self.app.client_included(client.profile)
+                    else Qt.CheckState.Unchecked
+                )
+                self.window_table.setItem(row, 5, included_item)
             self._refresh_window_labels()
             self._settings_update_from_clients()
             self.refresh_manual_list()
+            self.refresh_wall_preview()
             self.log_view.ensureCursorVisible()
         finally:
             self._updating = False
@@ -387,11 +432,16 @@ class MainWindow(QMainWindow):
         self.app.set_client_role(profile, str(combo.currentData()))
 
     def _window_item_changed(self, item: QTableWidgetItem):
-        if self._updating or item.column() != 4:
+        if self._updating:
             return
         profile_item = self.window_table.item(item.row(), 0)
-        if profile_item:
+        if profile_item is None:
+            return
+        if item.column() == 4:
             self.app.set_client_label(profile_item.text(), item.text())
+        elif item.column() == 5:
+            self.app.set_client_included(
+                profile_item.text(), item.checkState() == Qt.CheckState.Checked)
 
     def _auto_labels(self):
         self.app.config.auto_labels()
@@ -609,7 +659,11 @@ class MainWindow(QMainWindow):
         item.setData(Qt.ItemDataRole.UserRole, profile)
         item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
         item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
-        item.setForeground(QBrush(QColor("#f0f0f0" if profile in self.app.clients else "#777777")))
+        included = self.app.client_included(profile)
+        item.setForeground(QBrush(QColor(
+            "#f0f0f0" if profile in self.app.clients and included else "#777777")))
+        if not included:
+            item.setToolTip(self._tr("Excluded from switching and cycles"))
         self.cycle_windows.addItem(item)
 
     def _profile_display(self, profile: str) -> str:
@@ -630,7 +684,11 @@ class MainWindow(QMainWindow):
             item = self.cycle_windows.item(row)
             profile = str(item.data(Qt.ItemDataRole.UserRole))
             item.setText(self._profile_display(profile))
-            item.setForeground(QBrush(QColor("#f0f0f0" if profile in self.app.clients else "#777777")))
+            included = self.app.client_included(profile)
+            item.setForeground(QBrush(QColor(
+                "#f0f0f0" if profile in self.app.clients and included else "#777777")))
+            if not included:
+                item.setToolTip(self._tr("Excluded from switching and cycles"))
 
     def _move_cycle_item(self, delta: int):
         row = self.cycle_windows.currentRow()
@@ -888,7 +946,11 @@ class MainWindow(QMainWindow):
                 item.setData(Qt.ItemDataRole.UserRole, profile)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 item.setCheckState(Qt.CheckState.Checked if profile in checked else Qt.CheckState.Unchecked)
-                item.setForeground(QBrush(QColor("#f0f0f0" if profile in running else "#777777")))
+                included = self.app.client_included(profile)
+                item.setForeground(QBrush(QColor(
+                    "#f0f0f0" if profile in running and included else "#777777")))
+                if not included:
+                    item.setToolTip(self._tr("Excluded from switching and cycles"))
         finally:
             self._manual_rebuilding = False
 
@@ -984,7 +1046,10 @@ class MainWindow(QMainWindow):
         apply.clicked.connect(self._apply_wall)
         form.addRow("", apply)
         layout.addLayout(form)
-        layout.addStretch(1)
+        layout.addWidget(QLabel(self._tr("Wall preview — drag tiles to change their order"), tab))
+        self.wall_preview = WallPreviewList(tab)
+        self.wall_preview.orderChanged.connect(self._wall_preview_order_changed)
+        layout.addWidget(self.wall_preview, 1)
         self.tabs.addTab(tab, "Wall")
         self._load_wall()
 
@@ -998,6 +1063,75 @@ class MainWindow(QMainWindow):
         self.wall_simulation.setChecked(wall.simulation_enabled)
         self.wall_simulation_count.setValue(wall.simulation_count)
         self.wall_toggle.set_binding(wall.toggle_hotkey)
+        self.refresh_wall_preview()
+
+    def _wall_tile_pixmap(self, name: str) -> QPixmap:
+        width, height = 160, 90
+        pixmap = QPixmap(width, height)
+        pixmap.fill(QColor("#151a22"))
+        painter = QPainter(pixmap)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(QColor("#2a303a"), 1))
+            painter.drawRect(0, 0, width - 1, height - 1)
+            painter.setPen(QColor("#e6ebf2"))
+            font = painter.font()
+            font.setPointSize(10)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.drawText(
+                QRect(8, 8, width - 16, height - 16),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+                name,
+            )
+        finally:
+            painter.end()
+        return pixmap
+
+    def refresh_wall_preview(self):
+        if not hasattr(self, "wall_preview"):
+            return
+        clients = self.app.wall_state().clients
+        entries = [
+            (client.profile, (client.name or client.label or client.profile).strip())
+            for client in clients
+        ]
+        if entries == getattr(self, "_wall_preview_entries", None):
+            return
+        self._wall_preview_entries = entries
+        self.wall_preview.clear()
+        if not entries:
+            empty = QListWidgetItem(self._tr("No EVE clients running"))
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.wall_preview.addItem(empty)
+            return
+        for profile, name in entries:
+            item = QListWidgetItem()
+            item.setFlags(
+                Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable |
+                Qt.ItemFlag.ItemIsDragEnabled | Qt.ItemFlag.ItemIsDropEnabled
+            )
+            item.setData(Qt.ItemDataRole.UserRole, profile)
+            item.setIcon(QIcon(self._wall_tile_pixmap(name)))
+            item.setToolTip(f"{name} — {profile}")
+            self.wall_preview.addItem(item)
+
+    def _wall_preview_order_changed(self):
+        order = []
+        for row in range(self.wall_preview.count()):
+            item = self.wall_preview.item(row)
+            profile = item.data(Qt.ItemDataRole.UserRole)
+            if profile:
+                base = str(profile).split("~sim", 1)[0]
+                if base not in order:
+                    order.append(base)
+        if not order:
+            return
+        existing = list(self.app.config.wall.tile_order)
+        merged = order + [profile for profile in existing if profile not in order]
+        self.app.set_wall_tile_order(merged)
+        self._wall_preview_entries = None
+        self.refresh_wall_preview()
 
     def _apply_wall(self):
         self.app.apply_wall_settings(
@@ -1010,6 +1144,7 @@ class MainWindow(QMainWindow):
             self.wall_simulation.isChecked(),
             self.wall_simulation_count.value(),
         )
+        self.refresh_wall_preview()
 
     # ------------------------------------------------------------- settings tab
 
@@ -1540,6 +1675,11 @@ class MainWindow(QMainWindow):
         form.addRow("Idle timeout (0 = off)", self.timeout)
         self.start_minimized = QCheckBox("Start minimized to tray", tab)
         form.addRow("", self.start_minimized)
+        self.preview_style = QCheckBox(
+            self._tr("EVE-O-Preview style switching (beta)"), tab)
+        self.preview_style.setToolTip(self._tr(
+            "Uses minimal SetForegroundWindow/SetFocus activation without focus confirmation, similar to EVE-O-Preview."))
+        form.addRow("", self.preview_style)
         save = QPushButton("Save general settings", tab)
         save.clicked.connect(self._save_general)
         form.addRow("", save)
@@ -1555,6 +1695,7 @@ class MainWindow(QMainWindow):
         self.stop_key.set_binding(self.app.config.stop_key)
         self.timeout.setValue(self.app.config.idle_timeout_sec)
         self.start_minimized.setChecked(self.app.config.start_minimized)
+        self.preview_style.setChecked(self.app.config.preview_style_switching)
 
     def _language_changed(self, _index: int):
         code = str(self.language.currentData() or "en")
@@ -1565,6 +1706,7 @@ class MainWindow(QMainWindow):
             KeyBinding.from_dict(self.stop_key.binding),
             self.timeout.value(),
             self.start_minimized.isChecked(),
+            self.preview_style.isChecked(),
         )
         self.append_log("General settings saved.")
 

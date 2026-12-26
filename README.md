@@ -5,7 +5,7 @@ Focus-only window sequencer and live DWM preview wall for EVE Online multiboxing
 **Author:** Kersid Jay ([@kersidjay69-art](https://github.com/kersidjay69-art))  
 **Repository:** https://github.com/kersidjay69-art/EVE-Sequencer  
 **Changelog:** [CHANGELOG.md](CHANGELOG.md)  
-**Version:** 1.1.2  
+**Version:** 1.2.0  
 **License:** MIT
 
 EVE Sequencer is an independent desktop helper. It is not affiliated with,
@@ -16,6 +16,9 @@ endorsed by, or approved by CCP Games.
 - Finds running `exefile.exe` clients and their `trinityWindow` windows.
 - Reads the settings profile from the client command line.
 - Lets you mark one main and any number of alts, with custom labels.
+- Each window has an **Included** checkbox in the Windows tab. Unchecking it
+  removes that window from manual hotkey switching and from cycles while keeping
+  its saved references; rechecking restores it.
 - Cycles through a chosen list of windows with a manually assigned start hotkey.
 - Advances a cycle on:
   - a specific keyboard key;
@@ -35,9 +38,16 @@ endorsed by, or approved by CCP Games.
 - Fast focus is always enabled for quicker window switching. If windows are
   skipped on a slow machine, increase the manual-switch delay or the cycle
   focus delay/cooldown.
+- Beta **EVE-O-Preview style switching**: minimal `SetForegroundWindow` /
+  `SetFocus` activation without foreground confirmation, selectable in General
+  settings.
 - Live DWM thumbnail wall on a selected monitor, with optional layout
   simulation for testing.
-- Saves window geometry, labels, cycles, and manual-switch selection.
+- Wall grid preview with character names and drag-to-arrange tile order. The
+  same order can be changed by dragging tiles on the wall itself.
+- Character name is drawn in the top-left corner of every wall tile.
+- Saves window geometry, labels, cycles, manual-switch selection, wall tile
+  order, and window inclusion.
 - Dark theme, English/Russian UI, tray support.
 
 ## What it deliberately does not do
@@ -59,8 +69,11 @@ shortcuts usable. This is local input blocking, not input injection.
 - Discovery: `EnumWindows` + `psutil.Process(pid)` for each EVE window. Duplicate
   `settingsprofile` values are made stable with a `#<characterID>` suffix.
 - Focus: `SwitchToThisWindow` / `SetWindowPos` / `SetFocus` with a short
-  foreground confirmation.
-- Preview wall: DWM thumbnails of whole client windows.
+  foreground confirmation. Beta EVE-O-Preview style mode uses
+  `SetForegroundWindow` / `SetFocus` only.
+- Preview wall: DWM thumbnails of running EVE client windows. Main and alts are
+  included; the tile order is configurable and the character name is overlaid
+  on the top-left of each tile.
 - Input: `WH_KEYBOARD_LL` and `WH_MOUSE_LL` hooks. Injected events are ignored.
 - Mouse side buttons are read through `WM_XBUTTONDOWN` / `WM_XBUTTONUP`.
 
@@ -145,9 +158,12 @@ cycle order, which follows the global Windows-tab order.
 
 ## Wall
 
-The wall renders live DWM thumbnails of selected EVE clients. It is disabled by
-default. A simulation mode can fill the layout with duplicate thumbnail tiles
-for testing a monitor layout. Labels of simulated duplicates end with `*`.
+The wall renders live DWM thumbnails of running EVE client windows, including
+the main and alts. It is disabled by default. The Wall tab contains a
+name-only grid preview; drag tiles there or directly on the wall to change tile
+order. The character name is shown at the top-left of every tile. A simulation
+mode can fill the layout with duplicate thumbnail tiles for testing a monitor
+layout; labels of simulated duplicates end with `*`.
 
 DWM thumbnails do not work for exclusive-fullscreen clients; use windowed or
 borderless mode.
@@ -168,7 +184,7 @@ with your own. If `config.json` is malformed, a copy is saved as
 python -m unittest discover -s tests
 ```
 
-Current suite: 40 tests.
+Current suite: 43 tests.
 
 ## EULA / third-party policy
 

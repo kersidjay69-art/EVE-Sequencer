@@ -8,6 +8,7 @@
   },
   "idle_timeout_sec": 10,
   "start_minimized": false,
+  "preview_style_switching": false,
   "language": "en",
   "wall": {
     "enabled": false,
@@ -17,6 +18,7 @@
     "on_screen_badge": true,
     "simulation_enabled": false,
     "simulation_count": 9,
+    "tile_order": [],
     "toggle_hotkey": {
       "vk": 0,
       "scan": 0,
